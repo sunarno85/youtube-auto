@@ -13,7 +13,7 @@ from pathlib import Path
 from .config import ROOT
 from .script_gen import ScriptPackage
 from .tts import synthesize
-from .visuals import USED_CREDITS, make_background, pick_keyword
+from .visuals import USED_CREDITS, _detect_theme, make_background, pick_keyword
 
 CANVAS = {
     "shorts": (1080, 1920),
@@ -108,6 +108,44 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return out
 
 
+def _video_info(path: Path) -> tuple[float, int, int]:
+    try:
+        r = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=width,height", "-show_entries", "format=duration",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=30, check=True)
+        d = json.loads(r.stdout)
+        st = (d.get("streams") or [{}])[0]
+        return float(d["format"]["duration"]), int(st.get("width") or 0), int(st.get("height") or 0)
+    except Exception:
+        return 0.0, 0, 0
+
+
+def _try_stock_video(sentence: str, topic: str):
+    """Footage video stok asli sesuai tema kalimat (fallback None -> foto/ikon)."""
+    theme, color = _detect_theme(sentence)
+    if theme is None:
+        theme, color = _detect_theme(topic)
+    if theme is None or theme == "book":
+        # Buku: foto close-up membaca lebih pasti relevan daripada klip acara (sering logo/intro)
+        return None
+    try:
+        from .stock import video_for_theme
+
+        path, meta = video_for_theme(theme, color)
+    except Exception as exc:
+        print(f"[stock-video] gagal tema {theme}: {exc}")
+        return None
+    if not path:
+        return None
+    dur_v, vw, vh = _video_info(path)
+    if dur_v < 2 or vw < 360:
+        print(f"[stock-video] klip tidak layak ({dur_v:.1f}s {vw}x{vh}), skip")
+        return None
+    return path, meta, (dur_v, vw, vh)
+
+
 def _find_music() -> Path | None:
     folder = ROOT / "assets" / "music"
     if folder.exists():
@@ -137,32 +175,60 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
         tag_map = {"fakta_unik": "FAKTA", "motivasi": "INSPIRASI",
                    "islami": "RENUNGAN", "self_improvement": "TIPS"}
         label = f"{tag_map.get(pkg.niche, 'VIDEO')} {i + 1}"
-        bg = make_background(width, height, f"{pkg.topic}-{i}", kw, work / f"bg_{i:03d}.jpg",
-                             label=label, scene_text=sentence)
-
         clip = work / f"clip_{i:03d}.mp4"
-        total_frames = max(int(dur * 30), 1)
-        # variasi gerak per adegan: zoom-in, zoom-out, pan-kanan, pan-kiri
-        motions = [
-            "z='min(zoom+0.0012,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
-            "z='if(eq(on,1),1.3,max(zoom-0.0012,1))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
-            f"z='1.12':x='(iw-iw/zoom)*on/{total_frames}':y='ih/2-(ih/zoom/2)'",
-            f"z='1.12':x='(iw-iw/zoom)*(1-on/{total_frames})':y='ih/2-(ih/zoom/2)'",
-        ]
-        vf = (
-            f"scale={width*2}:{height*2},"
-            f"zoompan={motions[i % len(motions)]}:"
-            f"d={total_frames}:s={width}x{height}:fps=30,"
-            f"fade=t=in:st=0:d=0.18,fade=t=out:st={max(dur-0.3, 0)}:d=0.3,format=yuv420p"
-        )
-        _run(
-            ["ffmpeg", "-y", "-loop", "1", "-i", str(bg), "-i", str(audio),
-             "-filter_complex", f"[0:v]{vf}[v];[1:a]aresample=44100[a]",
-             "-map", "[v]", "-map", "[a]", "-t", f"{dur:.3f}",
-             "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-b:a", "160k",
-             "-ar", "44100", "-ac", "2", str(clip)],
-            f"adegan {i+1}/{len(pkg.scenes)}",
-        )
+
+        stock_vid = _try_stock_video(sentence, pkg.topic)
+        if stock_vid:
+            # Footage video asli/animasi bergerak sesuai materi kalimat ini
+            vpath, meta, (vdur, vw, vh) = stock_vid
+            credit = (f"{meta.get('title', '')} oleh {meta.get('creator', '')} "
+                      f"({meta.get('license', '')}) — {meta.get('source_url', '')}").strip()
+            if credit and credit not in USED_CREDITS:
+                USED_CREDITS.append(credit)
+            start = 0.0
+            if vdur > dur + 4:
+                span = vdur - dur - 1
+                start = float(min(vdur * 0.25 + i * 4, span))  # hindari intro/logo di awal klip
+            print(f"[stock-video] adegan {i + 1}: {str(meta.get('title', ''))[:45]!r} mulai {start:.0f}s")
+            vf = (
+                f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
+                f"fps=30,eq=saturation=1.15:contrast=1.08:brightness=-0.06,"
+                f"fade=t=in:st=0:d=0.18,fade=t=out:st={max(dur-0.3, 0)}:d=0.3,format=yuv420p"
+            )
+            _run(
+                ["ffmpeg", "-y", "-stream_loop", "-1", "-ss", f"{start:.1f}", "-i", str(vpath),
+                 "-i", str(audio),
+                 "-filter_complex", f"[0:v]{vf}[v];[1:a]aresample=44100[a]",
+                 "-map", "[v]", "-map", "[a]", "-t", f"{dur:.3f}",
+                 "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-b:a", "160k",
+                 "-ar", "44100", "-ac", "2", str(clip)],
+                f"adegan {i+1}/{len(pkg.scenes)} (video stok)",
+            )
+        else:
+            bg = make_background(width, height, f"{pkg.topic}-{i}", kw, work / f"bg_{i:03d}.jpg",
+                                 label=label, scene_text=sentence)
+            total_frames = max(int(dur * 30), 1)
+            # variasi gerak per adegan: zoom-in, zoom-out, pan-kanan, pan-kiri
+            motions = [
+                "z='min(zoom+0.0012,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+                "z='if(eq(on,1),1.3,max(zoom-0.0012,1))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+                f"z='1.12':x='(iw-iw/zoom)*on/{total_frames}':y='ih/2-(ih/zoom/2)'",
+                f"z='1.12':x='(iw-iw/zoom)*(1-on/{total_frames})':y='ih/2-(ih/zoom/2)'",
+            ]
+            vf = (
+                f"scale={width*2}:{height*2},"
+                f"zoompan={motions[i % len(motions)]}:"
+                f"d={total_frames}:s={width}x{height}:fps=30,"
+                f"fade=t=in:st=0:d=0.18,fade=t=out:st={max(dur-0.3, 0)}:d=0.3,format=yuv420p"
+            )
+            _run(
+                ["ffmpeg", "-y", "-loop", "1", "-i", str(bg), "-i", str(audio),
+                 "-filter_complex", f"[0:v]{vf}[v];[1:a]aresample=44100[a]",
+                 "-map", "[v]", "-map", "[a]", "-t", f"{dur:.3f}",
+                 "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-b:a", "160k",
+                 "-ar", "44100", "-ac", "2", str(clip)],
+                f"adegan {i+1}/{len(pkg.scenes)}",
+            )
         clips.append(clip)
 
     concat_list = work / "concat.txt"

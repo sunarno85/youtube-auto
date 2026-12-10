@@ -6,6 +6,7 @@ Hasil dicache: render berikutnya tidak mengunduh ulang.
 """
 import hashlib
 import json
+import os
 import time
 from pathlib import Path
 
@@ -107,13 +108,13 @@ def fetch_photo(query: str) -> tuple[Path, dict] | tuple[None, None]:
             width = int(item.get("width") or 0)
             if width and width < 700:
                 continue
-            for attempt in range(2):
+            for attempt in range(4):
                 try:
                     data = _download(url)
                     break
                 except Exception as exc:
                     last_exc = exc
-                    time.sleep(1)
+                    time.sleep(2 * (attempt + 1))
             else:
                 continue
             if not _valid_image(data):
@@ -134,10 +135,213 @@ def fetch_photo(query: str) -> tuple[Path, dict] | tuple[None, None]:
     return None, None
 
 
+VIDEO_API = "https://api.openverse.org/v1/videos/"
+
+# Kueri video per tema (gerak asli, bukan foto diam)
+THEME_VIDEO_QUERIES = {
+    "brain": ["brain neurons visualization", "human brain"],
+    "bolt": ["lightning storm electricity", "light bulb glowing"],
+    "heart": ["heart beating", "red heart love"],
+    "eye": ["eye close up macro", "human eye"],
+    "moon": ["person sleeping night", "moon night sky"],
+    "sun": ["sunrise sunlight sky", "sun rays clouds"],
+    "book": ["person reading book"],
+    "money": ["money coins saving", "cash money counting"],
+    "tree": ["forest wind leaves", "green forest nature"],
+    "drop": ["rain water drops", "ocean waves water"],
+    "star": ["night sky stars timelapse", "milky way stars"],
+    "phone": ["using smartphone", "mobile phone hand"],
+    "music": ["musician guitar playing", "concert stage music"],
+    "apple": ["fresh fruit vegetables", "apple picking orchard"],
+    "clock": ["clock ticking", "hourglass sand time"],
+    "run": ["athlete running race", "runner training sport"],
+    "wind": ["wind blowing grass leaves", "breeze nature"],
+    "palette": ["colorful paint abstract", "rainbow colors flowing"],
+}
+
+
+def _video_cache_paths(query: str):
+    key = hashlib.md5(("video:" + query).encode("utf-8")).hexdigest()[:16]
+    return CACHE / f"video_{key}.mp4", CACHE / f"video_{key}.json"
+
+
+def _video_duration(path: Path) -> float:
+    import shutil
+    import subprocess
+
+    if not shutil.which("ffprobe"):
+        return 0.0
+    try:
+        r = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=30, check=True)
+        return float(json.loads(r.stdout)["format"]["duration"])
+    except Exception:
+        return 0.0
+
+
+def _search_commons_videos(query: str) -> list:
+    """Cari video di Wikimedia Commons; kembalikan item ternormalisasi + derivatives MP4/WebM."""
+    import re
+
+    import requests
+
+    r = requests.get(
+        "https://commons.wikimedia.org/w/api.php",
+        params={
+            "action": "query", "format": "json", "formatversion": "2",
+            "generator": "search", "gsrsearch": f"{query} filetype:video",
+            "gsrnamespace": 6, "gsrlimit": 8,
+            "prop": "imageinfo|videoinfo",
+            "iiprop": "url|size|mime|extmetadata|duration",
+            "viprop": "url|size|mime|duration|derivatives",
+        },
+        headers={"User-Agent": "YouTubeAuto/1.0 (stock footage fetcher)"},
+        timeout=25,
+    )
+    r.raise_for_status()
+    pages = (r.json().get("query") or {}).get("pages") or []
+    out = []
+    for p in pages:
+        ii = (p.get("imageinfo") or [{}])[0]
+        vi = (p.get("videoinfo") or [{}])[0]
+        ext = ii.get("extmetadata") or {}
+        lic = ((ext.get("License") or {}).get("value") or "").strip()
+        artist = re.sub(r"<[^>]+>", "", ((ext.get("Artist") or {}).get("value") or "")).strip()
+        files = []
+        for d in vi.get("derivatives") or []:
+            if d.get("src"):
+                files.append({"url": d["src"], "width": d.get("width"),
+                              "height": d.get("height"), "size": d.get("size")})
+        if not files and vi.get("url") and str(vi.get("mime", "")).startswith("video/"):
+            files.append({"url": vi["url"], "width": vi.get("width"), "height": vi.get("height"),
+                          "size": ii.get("size")})
+        if not files:
+            continue
+        out.append({
+            "id": p.get("pageid"), "title": p.get("title", ""),
+            "creator": artist or "unknown", "license": lic,
+            "license_version": "", "source_url": ii.get("descriptionurl", ""),
+            "width": vi.get("width"), "height": vi.get("height"),
+            "duration": vi.get("duration"), "files": files,
+        })
+    return out
+
+
+def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024) -> tuple[Path, dict] | tuple[None, None]:
+    """Cari 1 klip video bebas lisensi untuk kueri. (path_cache, metadata) atau (None, None)."""
+    import requests
+
+    if not query.strip():
+        return None, None
+    CACHE.mkdir(parents=True, exist_ok=True)
+    vid_path, meta_path = _video_cache_paths(query)
+    if vid_path.exists() and meta_path.exists() and vid_path.stat().st_size > 100_000:
+        try:
+            return vid_path, json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+
+    deadline = time.time() + 75  # anggaran total per kueri (jaringan tidak stabil)
+    results = []
+    for attempt in range(2):
+        try:
+            results = _search_commons_videos(query)
+            break
+        except Exception as exc:
+            print(f"[stock-video] pencarian commons {query!r} gagal ({exc.__class__.__name__})")
+            time.sleep(2)
+    if True:  # Commons: tanpa filter lisensi di server, saring di sini (hindari ShareAlike)
+        for item in results[:4]:
+            if time.time() > deadline:
+                break
+            lic_n = (item.get("license") or "").lower().replace(" ", "").replace("-", "")
+            if "bysa" in lic_n:
+                continue
+            if not (lic_n.startswith("cc0") or "ccby" in lic_n
+                    or "publicdomain" in lic_n or lic_n == "pd"):
+                continue
+            files = [f for f in (item.get("files") or []) if f.get("url")]
+            files.sort(key=lambda f: (0 if str(f.get("url", "")).lower().endswith(".mp4") else 1,
+                                      0 if int(f.get("height") or 0) >= 360 else 1,
+                                      f.get("size") or 10 ** 12))
+            for f in files[:3]:
+                if time.time() > deadline:
+                    break
+                size = int(f.get("size") or 0)
+                if size and size > max_bytes:
+                    continue
+                # unduh streaming dengan batas ukuran (retry jaringan tidak stabil)
+                downloaded = False
+                tmp = vid_path.with_name(vid_path.stem + f".{os.getpid()}.part")
+                for attempt in range(2):
+                    try:
+                        with requests.get(f["url"], timeout=25, stream=True,
+                                          headers={"User-Agent": "YouTubeAuto/1.0"}) as resp:
+                            resp.raise_for_status()
+                            n = 0
+                            with open(tmp, "wb") as fh:
+                                for chunk in resp.iter_content(1024 * 256):
+                                    n += len(chunk)
+                                    if n > max_bytes:
+                                        raise ValueError("file terlalu besar")
+                                    fh.write(chunk)
+                        downloaded = True
+                        break
+                    except Exception as exc:
+                        print(f"[stock-video] unduh gagal #{attempt + 1} ({exc.__class__.__name__})")
+                        status = getattr(getattr(exc, "response", None), "status_code", None)
+                        time.sleep(8 if status == 429 else 2 * (attempt + 1))
+                if not downloaded:
+                    continue
+                if _video_duration(tmp) < 3:
+                    tmp.unlink(missing_ok=True)
+                    continue
+                tmp.replace(vid_path)
+                meta = {
+                    "query": query,
+                    "title": item.get("title") or "",
+                    "creator": item.get("creator") or "unknown",
+                    "license": f"{item.get('license', '')} {item.get('license_version', '')}".strip(),
+                    "source_url": item.get("foreign_landing_url") or "",
+                    "image_url": f["url"],
+                    "duration": round(_video_duration(vid_path), 1),
+                    "width": f.get("width") or item.get("width"),
+                    "height": f.get("height") or item.get("height"),
+                }
+                meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+                print(f"[stock-video] {query!r} -> {meta['title'][:50]!r} ({meta['license']}) {meta['duration']}s")
+                return vid_path, meta
+    print(f"[stock-video] tidak ada klip cocok untuk {query!r}")
+    return None, None
+
+
+def video_for_theme(theme: str | None, color_name: str | None) -> tuple[Path, dict] | tuple[None, None]:
+    """Pilih klip video berdasarkan tema terdeteksi (anggaran waktu maks ~100 dtk/tema)."""
+    import time as _time
+
+    deadline = _time.time() + 100
+    if theme == "color" and color_name:
+        return fetch_video(f"{_COLOR_EN.get(color_name, color_name)} abstract background")
+    for q in THEME_VIDEO_QUERIES.get(theme or "", []):
+        if _time.time() > deadline:
+            break
+        path, meta = fetch_video(q)
+        if path:
+            return path, meta
+    return None, None
+
+
+_COLOR_EN = {"biru": "blue", "merah": "red", "kuning": "yellow", "hijau": "green",
+             "ungu": "purple", "oranye": "orange", "hitam": "black", "putih": "white",
+             "pink": "pink"}
+
+
 def photo_for_theme(theme: str | None, color_name: str | None) -> tuple[Path, dict] | tuple[None, None]:
     """Pilih foto berdasarkan tema terdeteksi."""
     if theme == "color" and color_name:
-        return fetch_photo(f"{color_name} color background")
+        return fetch_photo(f"{_COLOR_EN.get(color_name, color_name)} color background")
     queries = THEME_QUERIES.get(theme or "", [])
     for q in queries:
         path, meta = fetch_photo(q)

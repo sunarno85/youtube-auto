@@ -62,7 +62,7 @@ _THEME_WORDS = [
     ("mata", "eye"), ("penglihatan", "eye"), ("melihat", "eye"),
     ("telinga", "ear"), ("pendengaran", "ear"), ("mendengar", "ear"),
     ("hidung", "wind"), ("bau", "wind"), ("udara", "wind"), ("napas", "wind"),
-    ("lidah", "tongue"), ("rasa", "tongue"),
+    ("lidah", "tongue"), ("pengecap", "tongue"),
     ("listrik", "bolt"), ("energi", "bolt"), ("petir", "bolt"),
     ("buku", "book"), ("belajar", "book"), ("membaca", "book"), ("baca", "book"),
     ("uang", "money"), ("rupiah", "money"), ("menabung", "money"), ("gaji", "money"),
@@ -171,6 +171,11 @@ def _palette_for(theme, color_name, seed: str):
 
 def _detect_theme(text: str):
     low = (text or "").lower()
+    # "warna biru/merah/..." eksplisit menang atas kata tema lain (mis. "merasa" mengandung "rasa")
+    if "warna" in low:
+        for name in _COLORS_ID:
+            if name in low:
+                return "color", name
     for kw, theme in _THEME_WORDS:
         if kw in low:
             return theme, None
