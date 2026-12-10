@@ -30,17 +30,19 @@ def _youtube_service():
     creds = None
     if TOKEN.exists():
         creds = Credentials.from_authorized_user_file(str(TOKEN), SCOPES)
-    if not creds or not creds.valid:
-        if creds and creds.expired and creds.refresh_token:
+    if creds and creds.expired and creds.refresh_token:
+        try:
             creds.refresh(Request())
-        else:
-            if not CLIENT_SECRETS.exists():
-                raise FileNotFoundError(
-                    "client_secrets.json tidak ditemukan. Ikuti langkah Google Cloud "
-                    "di README.md bagian 'Aktifkan Auto-Upload'."
-                )
-            flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRETS), SCOPES)
-            creds = flow.run_local_server(port=0)
+        except Exception:
+            creds = None  # token kedaluwarsa (umum di mode Testing) -> login ulang di bawah
+    if not creds or not creds.valid:
+        if not CLIENT_SECRETS.exists():
+            raise FileNotFoundError(
+                "client_secrets.json tidak ditemukan. Ikuti langkah Google Cloud "
+                "di README.md bagian 'Aktifkan Auto-Upload'."
+            )
+        flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRETS), SCOPES)
+        creds = flow.run_local_server(port=0)
         TOKEN.write_text(creds.to_json(), encoding="utf-8")
     return build("youtube", "v3", credentials=creds)
 
