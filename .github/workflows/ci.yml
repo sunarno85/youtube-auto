@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+      - name: Compile all files
+        run: python -m compileall -q main.py cli.py yt_auto
+      - name: Smoke test (daftar niche + generate skrip)
+        run: |
+          python cli.py niches
+          python -c "from yt_auto.script_gen import generate_script; p = generate_script('fakta_unik', 'shorts'); assert p.title and len(p.scenes) >= 3; print(p.title)"

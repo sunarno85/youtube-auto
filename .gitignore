@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.env
+client_secrets.json
+token.json
+output/
+assets/music/*
+!assets/music/.gitkeep

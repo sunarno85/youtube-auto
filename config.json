@@ -1,0 +1,13 @@
+{
+  "channel_name": "FaktaPintarID",
+  "niche": "fakta_unik",
+  "mode": "shorts",
+  "voice": "id-ID-ArdiNeural",
+  "privacy": "private",
+  "category_id": "27",
+  "language": "id",
+  "openai_model": "gpt-4o-mini",
+  "gemini_model": "gemini-2.0-flash",
+  "music_volume": 0.12,
+  "schedule": ["07:00", "12:00", "19:00"]
+}

@@ -1,0 +1,194 @@
+"""Generator judul, deskripsi, tag, thumbnail text, dan skrip adegan.
+
+Prioritas: AI (OpenAI/Gemini bila API key ada) -> template orisinal bawaan.
+Hasil selalu berupa narasi orisinal, bukan menyalin video orang lain.
+"""
+import json
+import os
+import random
+import re
+from dataclasses import asdict, dataclass, field
+
+from .niches import NICHES
+
+
+@dataclass
+class ScriptPackage:
+    niche: str
+    mode: str
+    topic: str
+    title: str
+    description: str
+    tags: list = field(default_factory=list)
+    scenes: list = field(default_factory=list)  # list[str] satu kalimat per adegan
+    thumbnail_text: str = ""
+
+    def to_dict(self):
+        return asdict(self)
+
+
+def _cap(s: str) -> str:
+    return s[0].upper() + s[1:] if s else s
+
+
+def _title_from_topic(topic: str, niche: str) -> str:
+    templates = {
+        "fakta_unik": [
+            "Fakta Mengejutkan: {T}",
+            "Kamu Baru Tahu Ini! {T}",
+            "99% Orang Belum Tahu: {T}",
+            "Sains Membuktikan: {T}",
+        ],
+        "motivasi": [
+            "Kisah Nyata yang Mengubah Hidup: {T}",
+            "Jangan Menyerah Sebelum Dengar Ini",
+            "Dia Berhasil dari Nol: {T}",
+            "Motivasi Pagi Ini untuk Kamu yang Sedang Berjuang",
+        ],
+        "islami": [
+            "Kisah Penuh Hikmah: {T}",
+            "Pelajaran Hidup dari {T}",
+            "Masya Allah, Ini yang Terjadi pada {T}",
+            "Renungan Hati: {T}",
+        ],
+        "self_improvement": [
+            "1 Kebiasaan Kecil, Perubahan Besar: {T}",
+            "Mulai Hari Ini: {T}",
+            "Cara Praktis yang Benar-Benar Berhasil: {T}",
+            "Versi Terbaik Dirimu Dimulai dari {T}",
+        ],
+    }
+    t = random.choice(templates.get(niche, templates["fakta_unik"]))
+    return t.format(T=_cap(topic))[:100]
+
+
+def _thumbnail_text(topic: str) -> str:
+    words = re.sub(r"[^a-zA-Z0-9 ]", "", topic).split()
+    keep = words[:4] if len(words) > 4 else words
+    return " ".join(keep).upper()[:36]
+
+
+def template_script(niche: str, mode: str, topic: str | None = None) -> ScriptPackage:
+    data = NICHES[niche]
+    topic = topic or random.choice(data["topics"])
+    hook = random.choice(data["hooks"]).format(topic=topic, topic_cap=_cap(topic))
+    middles = random.sample(data["middles"], k=min(3, len(data["middles"])))
+    closing = random.choice(data["closings"])
+
+    if mode == "shorts":
+        scenes = [hook, middles[0], middles[1] if len(middles) > 1 else middles[0], closing]
+    else:
+        scenes = [
+            hook,
+            f"Hari ini kita bahas tentang {topic}. Duduk yang nyaman, karena ceritanya menarik banget.",
+            *middles,
+            "Intinya sederhana tapi dalam: konsistensi dan niat baik selalu mengalahkan bakat yang malas.",
+            closing,
+        ]
+
+    title = _title_from_topic(topic, niche)
+    if mode == "shorts" and "#shorts" not in title:
+        title = (title + " #shorts")[:100]
+
+    desc_lines = [
+        scenes[0],
+        "",
+        f"Topik: {_cap(topic)}",
+        "",
+        "Video ini dibuat dengan narasi orisinal untuk tujuan edukasi dan inspirasi.",
+        "Tonton sampai habis dan tulis pendapatmu di komentar.",
+        "",
+        " ".join(data["hashtags"]),
+    ]
+    tags = [w.strip("#") for w in data["hashtags"]] + [
+        t for t in re.findall(r"[a-zA-Z]{4,}", topic.lower())[:6]
+    ]
+
+    return ScriptPackage(
+        niche=niche,
+        mode=mode,
+        topic=topic,
+        title=title,
+        description="\n".join(desc_lines),
+        tags=list(dict.fromkeys(tags)),
+        scenes=scenes,
+        thumbnail_text=_thumbnail_text(topic),
+    )
+
+
+# ---------------------------------------------------------------- AI opsional
+def _ai_script(niche: str, mode: str, topic: str | None, cfg: dict) -> ScriptPackage | None:
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not openai_key and not gemini_key:
+        return None
+
+    data = NICHES[niche]
+    topic_hint = topic or random.choice(data["topics"])
+    dur = "45-55 detik (4-5 kalimat pendek)" if mode == "shorts" else "3-6 menit (12-20 kalimat)"
+    prompt = (
+        f"Buat skrip YouTube Bahasa Indonesia yang AMAN advertiser-friendly dan orisinal "
+        f"untuk niche {data['label']}, topik: {topic_hint}. Durasi target {dur}. "
+        "Kembalikan HANYA JSON valid dengan kunci: title (maks 90 karakter, tanpa clickbait menipu), "
+        "description (120-200 kata + 3-5 hashtag relevan), tags (array 8-12 string), "
+        "thumbnail_text (maks 4 kata besar), scenes (array kalimat narasi, satu kalimat per adegan, "
+        "kalimat pertama HARUS hook kuat 3 detik pertama, kalimat terakhir ajakan komentar yang sopan). "
+        "Jangan menyalin teks dari sumber manapun; tulis ulang dengan kata-kata sendiri. "
+        "Hindari klaim medis berlebihan, hoaks, dan janji palsu."
+    )
+
+    try:
+        import requests
+
+        if openai_key:
+            resp = requests.post(
+                "https://api.openai.com/v1/chat/completions",
+                headers={"Authorization": f"Bearer {openai_key}", "Content-Type": "application/json"},
+                json={
+                    "model": cfg.get("openai_model", "gpt-4o-mini"),
+                    "messages": [{"role": "user", "content": prompt}],
+                    "response_format": {"type": "json_object"},
+                    "temperature": 0.85,
+                },
+                timeout=90,
+            )
+            resp.raise_for_status()
+            payload = json.loads(resp.json()["choices"][0]["message"]["content"])
+        else:
+            resp = requests.post(
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{cfg.get('gemini_model', 'gemini-2.0-flash')}:generateContent?key={gemini_key}",
+                json={"contents": [{"parts": [{"text": prompt}]}]},
+                timeout=90,
+            )
+            resp.raise_for_status()
+            text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+            payload = json.loads(re.search(r"\{.*\}", text, re.S).group(0))
+    except Exception as exc:  # API gagal -> fallback template, jangan crash
+        print(f"[script_gen] AI gagal ({exc}), memakai template bawaan.")
+        return None
+
+    scenes = [str(s).strip() for s in payload.get("scenes", []) if str(s).strip()]
+    if len(scenes) < 3:
+        return None
+    title = str(payload.get("title", ""))[:100]
+    if mode == "shorts" and "#shorts" not in title.lower():
+        title = (title + " #shorts")[:100]
+    return ScriptPackage(
+        niche=niche,
+        mode=mode,
+        topic=topic_hint,
+        title=title,
+        description=str(payload.get("description", ""))[:1000],
+        tags=[str(t) for t in payload.get("tags", [])][:15],
+        scenes=scenes,
+        thumbnail_text=str(payload.get("thumbnail_text", ""))[:40].upper(),
+    )
+
+
+def generate_script(niche: str, mode: str, topic: str | None = None, cfg: dict | None = None) -> ScriptPackage:
+    if niche not in NICHES:
+        raise ValueError(f"Niche tidak dikenal: {niche}. Pilihan: {', '.join(NICHES)}")
+    cfg = cfg or {}
+    pkg = _ai_script(niche, mode, topic, cfg)
+    return pkg or template_script(niche, mode, topic)
