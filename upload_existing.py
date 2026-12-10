@@ -5,12 +5,10 @@ Contoh:
 Tanpa argumen folder: memakai folder output terbaru yang berisi script.json.
 """
 import argparse
-import json
 from pathlib import Path
 
 from yt_auto.config import ROOT
-from yt_auto.script_gen import ScriptPackage
-from yt_auto.uploader import upload_video
+from yt_auto.pipeline import upload_existing as _upload_existing
 
 
 def main():
@@ -32,14 +30,7 @@ def main():
             raise SystemExit("Tidak ada folder output dengan script.json.")
         folder = candidates[-1]
 
-    pkg = ScriptPackage(**json.loads((folder / "script.json").read_text(encoding="utf-8")))
-    videos = [p for p in folder.glob("*.mp4")]
-    if not videos:
-        raise SystemExit(f"Tidak ada .mp4 di {folder}")
-    thumb = folder / "thumbnail.jpg"
-    print(f"Upload: {videos[0]}")
-    print(f"Judul : {pkg.title}")
-    vid = upload_video(videos[0], pkg, args.privacy, thumb if thumb.exists() else None)
+    vid = _upload_existing(folder, privacy=args.privacy)
     print(f"SELESAI: https://youtu.be/{vid}")
 
 

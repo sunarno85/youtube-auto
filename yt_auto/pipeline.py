@@ -5,12 +5,30 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .config import ROOT, load_config
-from .script_gen import generate_script
+from .script_gen import ScriptPackage, generate_script
 from .uploader import upload_video
 from .video_maker import render_video
 from .visuals import make_thumbnail
 
 OUTPUT = ROOT / "output"
+HISTORY_FILE = OUTPUT / "history.json"
+
+
+def _load_history() -> list:
+    try:
+        return json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def _record_history(pkg, video_id=None) -> None:
+    """Catat topik terpakai agar video berikutnya tidak mengulang (anti massal-identik)."""
+    hist = _load_history()
+    hist.append({"ts": datetime.now().isoformat(timespec="seconds"),
+                 "niche": pkg.niche, "topic": pkg.topic, "title": pkg.title,
+                 "video_id": video_id})
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    HISTORY_FILE.write_text(json.dumps(hist[-200:], indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def run_one(niche=None, mode=None, topic=None, voice=None, privacy=None,
@@ -25,7 +43,8 @@ def run_one(niche=None, mode=None, topic=None, voice=None, privacy=None,
     out_dir = OUTPUT / f"{niche}_{mode}_{stamp}"
 
     log(f"[1/4] Membuat skrip niche={niche} mode={mode} topik={topic or '(acak)'}")
-    pkg = generate_script(niche, mode, topic, cfg)
+    recent_topics = {h.get("topic") for h in _load_history()[-30:]} if not topic else None
+    pkg = generate_script(niche, mode, topic, cfg, avoid_topics=recent_topics)
     (out_dir).mkdir(parents=True, exist_ok=True)
     (out_dir / "script.json").write_text(
         json.dumps(pkg.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
@@ -46,7 +65,34 @@ def run_one(niche=None, mode=None, topic=None, voice=None, privacy=None,
         result["video_id"] = upload_video(video, pkg, privacy, thumb, log=log)
     else:
         log("[4/4] Upload dilewati. Video siap di folder output/.")
+    _record_history(pkg, result.get("video_id"))
     return result
+
+
+def upload_existing(folder: str | Path, privacy: str | None = None, log=print) -> str:
+    """Upload video yang sudah dirender di folder output (tanpa render ulang)."""
+    folder = Path(folder)
+    if not folder.is_absolute():
+        folder = ROOT / folder
+    pkg = ScriptPackage(**json.loads((folder / "script.json").read_text(encoding="utf-8")))
+    credits_file = folder / "assets_used.json"
+    if credits_file.exists():
+        try:
+            credits = json.loads(credits_file.read_text(encoding="utf-8"))
+            if credits:
+                pkg.description = (pkg.description.rstrip()
+                                   + "\n\nIlustrasi (Openverse):\n"
+                                   + "\n".join(f"- {c}" for c in credits))[:5000]
+        except Exception:
+            pass
+    videos = sorted(folder.glob("*.mp4"))
+    if not videos:
+        raise RuntimeError(f"Tidak ada .mp4 di {folder}")
+    thumb = folder / "thumbnail.jpg"
+    vid = upload_video(videos[0], pkg, privacy or load_config()["privacy"],
+                       thumb if thumb.exists() else None, log=log)
+    _record_history(pkg, vid)
+    return vid
 
 
 def run_loop(times: list[str], niche=None, mode=None, voice=None, privacy="private",

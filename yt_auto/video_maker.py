@@ -13,7 +13,7 @@ from pathlib import Path
 from .config import ROOT
 from .script_gen import ScriptPackage
 from .tts import synthesize
-from .visuals import make_background
+from .visuals import USED_CREDITS, make_background, pick_keyword
 
 CANVAS = {
     "shorts": (1080, 1920),
@@ -55,10 +55,38 @@ def _wrap(text: str, per_line: int = 34) -> str:
     return "\\N".join(lines)
 
 
+def _karaoke_wrap(text: str, duration_s: float, per_line: int = 34) -> str:
+    """Bungkus teks + tag karaoke \\kf per kata (highlight mengikuti suara).
+
+    Durasi tiap kata dibagi proporsional terhadap panjang kata (perkiraan
+    yang cukup akurat untuk narasi TTS), totalnya = durasi adegan.
+    """
+    words = text.split()
+    if not words:
+        return ""
+    weights = [max(len(w), 1) + 1 for w in words]
+    total_w = sum(weights)
+    total_cs = max(int(duration_s * 100), len(words) * 5)
+    parts: list[str] = []
+    line_len = 0
+    for w, wt in zip(words, weights):
+        cs = max(round(wt / total_w * total_cs), 5)
+        if line_len + len(w) + 1 > per_line and line_len > 0:
+            parts.append("\\N")
+            line_len = 0
+        elif parts:
+            parts.append(" ")
+        parts.append(f"{{\\kf{cs}}}{w}")
+        line_len += len(w) + 1
+    parts.append("{\\kf0}")  # tutup aman di akhir
+    return "".join(parts)
+
+
 def _make_ass(scenes: list, timings: list, mode: str, out: Path) -> Path:
     play_res = "1080x1920" if mode == "shorts" else "1920x1080"
-    font_size = 54 if mode == "shorts" else 42
-    margin_v = 130 if mode == "shorts" else 60
+    font_size = 58 if mode == "shorts" else 44
+    margin_v = 150 if mode == "shorts" else 60
+    per_line = 32 if mode == "shorts" else 46
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {play_res.split('x')[0]}
@@ -74,7 +102,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     lines = []
     for text, (start, end) in zip(scenes, timings):
         clean = text.replace("\n", " ").strip()
-        lines.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},Default,,0,0,0,,{{\\b1}}{_wrap(clean)}")
+        karaoke = _karaoke_wrap(clean, end - start, per_line)
+        lines.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},Default,,0,0,0,,{{\\b1}}{karaoke}")
     out.write_text(header + "\n".join(lines), encoding="utf-8")
     return out
 
@@ -92,11 +121,11 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
         raise RuntimeError("FFmpeg belum terpasang. Install: https://ffmpeg.org/download.html "
                            "(Windows: winget install Gyan.FFmpeg)")
     width, height = CANVAS[pkg.mode]
+    USED_CREDITS.clear()
     work = out_dir / "_work"
     work.mkdir(parents=True, exist_ok=True)
 
     clips, timings, cursor = [], [], 0.0
-    keywords = [re.findall(r"[A-Za-z]{4,}", s) for s in pkg.scenes]
 
     for i, sentence in enumerate(pkg.scenes):
         audio = synthesize(sentence, voice, work / f"scene_{i:03d}.mp3")
@@ -104,16 +133,27 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
         timings.append((cursor, cursor + dur))
         cursor += dur
 
-        kw = keywords[i][0].upper() if keywords[i] else ""
-        bg = make_background(width, height, f"{pkg.topic}-{i}", kw, work / f"bg_{i:03d}.jpg")
+        kw = pick_keyword(sentence, pkg.topic)
+        tag_map = {"fakta_unik": "FAKTA", "motivasi": "INSPIRASI",
+                   "islami": "RENUNGAN", "self_improvement": "TIPS"}
+        label = f"{tag_map.get(pkg.niche, 'VIDEO')} {i + 1}"
+        bg = make_background(width, height, f"{pkg.topic}-{i}", kw, work / f"bg_{i:03d}.jpg",
+                             label=label, scene_text=sentence)
 
         clip = work / f"clip_{i:03d}.mp4"
         total_frames = max(int(dur * 30), 1)
+        # variasi gerak per adegan: zoom-in, zoom-out, pan-kanan, pan-kiri
+        motions = [
+            "z='min(zoom+0.0012,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+            "z='if(eq(on,1),1.3,max(zoom-0.0012,1))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+            f"z='1.12':x='(iw-iw/zoom)*on/{total_frames}':y='ih/2-(ih/zoom/2)'",
+            f"z='1.12':x='(iw-iw/zoom)*(1-on/{total_frames})':y='ih/2-(ih/zoom/2)'",
+        ]
         vf = (
             f"scale={width*2}:{height*2},"
-            f"zoompan=z='min(zoom+0.0012,1.18)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            f"zoompan={motions[i % len(motions)]}:"
             f"d={total_frames}:s={width}x{height}:fps=30,"
-            f"fade=t=in:st=0:d=0.25,fade=t=out:st={max(dur-0.3, 0)}:d=0.3,format=yuv420p"
+            f"fade=t=in:st=0:d=0.18,fade=t=out:st={max(dur-0.3, 0)}:d=0.3,format=yuv420p"
         )
         _run(
             ["ffmpeg", "-y", "-loop", "1", "-i", str(bg), "-i", str(audio),
@@ -156,4 +196,7 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
              "-c:a", "copy", "-movflags", "+faststart", str(final)],
             "membakar subtitle",
         )
+    if USED_CREDITS:
+        (out_dir / "assets_used.json").write_text(
+            json.dumps(USED_CREDITS, indent=2, ensure_ascii=False), encoding="utf-8")
     return final

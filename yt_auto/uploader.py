@@ -7,13 +7,19 @@ Persiapan sekali saja (detail di README.md):
    Browser akan terbuka untuk login & izinkan akses -> token.json tersimpan,
    upload berikutnya tidak perlu login lagi.
 """
+import json
+import time
 from pathlib import Path
 
 from .config import ROOT
 from .niches import NICHES
 from .script_gen import ScriptPackage
 
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.readonly",  # statistik channel/video
+    "https://www.googleapis.com/auth/youtube",  # update/hapus video (publish dsb.)
+]
 CLIENT_SECRETS = ROOT / "client_secrets.json"
 TOKEN = ROOT / "token.json"
 
@@ -68,6 +74,14 @@ def _youtube_service():
     creds = None
     if TOKEN.exists():
         creds = Credentials.from_authorized_user_file(str(TOKEN), SCOPES)
+        # token lama mungkin belum punya scope readonly -> login ulang sekali.
+        # Baca scope asli dari token.json (creds.scopes bisa tertimpa daftar permintaan).
+        try:
+            granted = set(json.loads(TOKEN.read_text(encoding="utf-8")).get("scopes") or [])
+        except Exception:
+            granted = set()
+        if granted and not set(SCOPES).issubset(granted):
+            creds = None
     if creds and creds.expired and creds.refresh_token:
         try:
             creds.refresh(Request())
@@ -121,8 +135,18 @@ def upload_video(video_path: Path, pkg: ScriptPackage, privacy: str = "private",
     request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
 
     response = None
+    retries = 0
     while response is None:
-        status, response = request.next_chunk()
+        try:
+            status, response = request.next_chunk()
+            retries = 0
+        except Exception as exc:  # jaringan putus di tengah chunk -> ulangi chunk yang sama
+            retries += 1
+            if retries > 6:
+                raise
+            log(f"[upload] terputus ({exc.__class__.__name__}), ulangi... ({retries}/6)")
+            time.sleep(3)
+            continue
         if status:
             log(f"[upload] {int(status.progress() * 100)}%")
 
@@ -136,3 +160,75 @@ def upload_video(video_path: Path, pkg: ScriptPackage, privacy: str = "private",
             log(f"[upload] Thumbnail gagal (abaikan): {exc}")
     log(f"[upload] Selesai: https://youtu.be/{video_id}")
     return video_id
+
+
+def _with_retry(fn, log=print):
+    """Jalankan panggilan API dengan retry untuk jaringan tidak stabil."""
+    from googleapiclient.errors import HttpError
+
+    for attempt in range(4):
+        try:
+            return fn(_youtube_service())
+        except HttpError as exc:
+            if exc.resp is not None and exc.resp.status < 500:
+                raise
+            if attempt == 3:
+                raise
+            log(f"[retry] HTTP error, ulangi... ({attempt + 1}/4)")
+            time.sleep(3)
+        except Exception as exc:
+            if attempt == 3:
+                raise
+            log(f"[retry] {exc.__class__.__name__}, ulangi... ({attempt + 1}/4)")
+            time.sleep(3)
+
+
+def publish_video(video_id: str, privacy: str = "public", log=print) -> dict:
+    """Ubah privasi video yang sudah ada (private -> unlisted/public)."""
+
+    def _do(youtube):
+        current = youtube.videos().list(part="snippet,status", id=video_id).execute()
+        if not current.get("items"):
+            raise RuntimeError(f"Video tidak ditemukan: {video_id}")
+        item = current["items"][0]
+        body = {
+            "id": video_id,
+            "snippet": {
+                "title": item["snippet"]["title"],
+                "categoryId": item["snippet"].get("categoryId", "27"),
+            },
+            "status": {
+                "privacyStatus": privacy,
+                "selfDeclaredMadeForKids": item["status"].get("madeForKids", False),
+                "containsSyntheticMedia": item["status"].get("containsSyntheticMedia", True),
+            },
+        }
+        return youtube.videos().update(part="snippet,status", body=body).execute()
+
+    updated = _with_retry(_do, log)
+    log(f"[publish] {video_id} -> {privacy}: https://youtu.be/{video_id}")
+    return updated
+
+
+def channel_stats(log=print) -> dict:
+    """Statistik channel milik akun yang login (subs, views, jumlah video)."""
+
+    def _do(youtube):
+        ch = youtube.channels().list(part="snippet,statistics", mine=True).execute()
+        if not ch.get("items"):
+            raise RuntimeError("Akun ini belum memiliki channel YouTube.")
+        item = ch["items"][0]
+        stats = item.get("statistics", {})
+        return {
+            "channel_id": item["id"],
+            "title": item["snippet"].get("title", ""),
+            "handle": item["snippet"].get("customUrl", ""),
+            "subscribers": int(stats.get("subscriberCount", 0)),
+            "total_views": int(stats.get("viewCount", 0)),
+            "video_count": int(stats.get("videoCount", 0)),
+        }
+
+    result = _with_retry(_do, log)
+    log(f"[stats] {result['title']} ({result['handle']}) | subs={result['subscribers']} "
+        f"| views={result['total_views']} | videos={result['video_count']}")
+    return result

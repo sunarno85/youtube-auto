@@ -68,9 +68,12 @@ def _thumbnail_text(topic: str) -> str:
     return " ".join(keep).upper()[:36]
 
 
-def template_script(niche: str, mode: str, topic: str | None = None) -> ScriptPackage:
+def template_script(niche: str, mode: str, topic: str | None = None,
+                    avoid_topics: set[str] | None = None) -> ScriptPackage:
     data = NICHES[niche]
-    topic = topic or random.choice(data["topics"])
+    if not topic:
+        pool = [t for t in data["topics"] if t not in (avoid_topics or set())] or data["topics"]
+        topic = random.choice(pool)
     hook = random.choice(data["hooks"]).format(topic=topic, topic_cap=_cap(topic))
     middles = random.sample(data["middles"], k=min(3, len(data["middles"])))
     closing = random.choice(data["closings"])
@@ -88,7 +91,7 @@ def template_script(niche: str, mode: str, topic: str | None = None) -> ScriptPa
 
     title = _title_from_topic(topic, niche)
     if mode == "shorts" and "#shorts" not in title:
-        title = (title + " #shorts")[:100]
+        title = (title[:92].rstrip() + " #shorts")[:100]
 
     desc_lines = [
         scenes[0],
@@ -173,7 +176,7 @@ def _ai_script(niche: str, mode: str, topic: str | None, cfg: dict) -> ScriptPac
         return None
     title = str(payload.get("title", ""))[:100]
     if mode == "shorts" and "#shorts" not in title.lower():
-        title = (title + " #shorts")[:100]
+        title = (title[:92].rstrip() + " #shorts")[:100]
     return ScriptPackage(
         niche=niche,
         mode=mode,
@@ -186,9 +189,10 @@ def _ai_script(niche: str, mode: str, topic: str | None, cfg: dict) -> ScriptPac
     )
 
 
-def generate_script(niche: str, mode: str, topic: str | None = None, cfg: dict | None = None) -> ScriptPackage:
+def generate_script(niche: str, mode: str, topic: str | None = None, cfg: dict | None = None,
+                    avoid_topics: set[str] | None = None) -> ScriptPackage:
     if niche not in NICHES:
         raise ValueError(f"Niche tidak dikenal: {niche}. Pilihan: {', '.join(NICHES)}")
     cfg = cfg or {}
     pkg = _ai_script(niche, mode, topic, cfg)
-    return pkg or template_script(niche, mode, topic)
+    return pkg or template_script(niche, mode, topic, avoid_topics=avoid_topics)

@@ -5,6 +5,9 @@ Contoh:
   py cli.py generate --niche fakta_unik --mode shorts
   py cli.py generate --niche motivasi --mode long --topic "penjual gorengan menyekolahkan anak"
   py cli.py upload  --niche fakta_unik --mode shorts --privacy private
+  py cli.py upload  --from output/fakta_unik_shorts_20261210_120119 --privacy private
+  py cli.py publish paPB_Zad9zY --privacy public
+  py cli.py stats
   py cli.py auto    --niche islami --mode shorts --count 3 --privacy private
   py cli.py schedule --times 07:00,12:00,19:00 --privacy private
 """
@@ -19,6 +22,7 @@ except Exception:
 from yt_auto.config import VOICES, load_config
 from yt_auto.niches import NICHES
 from yt_auto.pipeline import run_loop, run_one
+from yt_auto.uploader import channel_stats, publish_video
 
 
 def main():
@@ -36,6 +40,14 @@ def main():
         sp.add_argument("--privacy", choices=["private", "unlisted", "public"],
                         help="Default dari config.json (disarankan private dulu untuk review)")
         sp.add_argument("--count", type=int, default=1, help="Jumlah video (khusus auto)")
+        sp.add_argument("--from", dest="from_folder",
+                        help="Upload video yang sudah dirender di folder ini (tanpa render ulang)")
+
+    pub = sub.add_parser("publish", help="Ubah privasi video yang sudah diupload")
+    pub.add_argument("video_id", help="ID video, contoh: paPB_Zad9zY (dari URL youtu.be/...)")
+    pub.add_argument("--privacy", choices=["private", "unlisted", "public"], default="public")
+
+    sub.add_parser("stats", help="Tampilkan statistik channel (subs/views/video)")
 
     sched = sub.add_parser("schedule", help="Jadwalkan upload otomatis tiap hari")
     sched.add_argument("--niche", choices=list(NICHES))
@@ -54,6 +66,20 @@ def main():
             for t in n["topics"][:5]:
                 print(f"   - {t}")
             print(f"   ...total {len(n['topics'])} topik bawaan")
+        return
+
+    if args.cmd == "stats":
+        channel_stats()
+        return
+
+    if args.cmd == "publish":
+        publish_video(args.video_id, args.privacy)
+        return
+
+    if args.cmd == "upload" and getattr(args, "from_folder", None):
+        from yt_auto.pipeline import upload_existing
+
+        upload_existing(args.from_folder, privacy=args.privacy or cfg["privacy"])
         return
 
     if args.cmd == "schedule":
