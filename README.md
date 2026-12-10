@@ -65,8 +65,10 @@ Upload memakai akun Google Anda sendiri lewat API resmi — bukan bot/scraper.
 
 1. Buka [Google Cloud Console](https://console.cloud.google.com) → buat project baru.
 2. **API & Services → Library** → aktifkan **YouTube Data API v3**.
-3. **API & Services → OAuth consent screen** → tipe *External*, isi nama aplikasi,
-   tambahkan email Anda sebagai *Test user*.
+3. **API & Services → OAuth consent screen** → tipe *External*, isi nama aplikasi
+   (jangan pakai kata "YouTube" — ditolak Google; contoh: `Auto Video Maker`),
+   tambahkan email Anda sebagai *Test user*. Project yang sudah ada (mis. project
+   bawaan akun) boleh dipakai; project khusus baru bersifat opsional.
 4. **Credentials → Create Credentials → OAuth client ID** → tipe **Desktop app**
    → **Download JSON**.
 5. Rename file hasil download menjadi `client_secrets.json` dan taruh di folder

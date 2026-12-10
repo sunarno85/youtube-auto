@@ -31,7 +31,7 @@ echo.
 echo --- TAHAP 3: OAuth consent screen ---
 echo Isi persis seperti ini:
 echo   User Type : External
-echo   App name  : YouTube Auto
+echo   App name  : Auto Video Maker
 echo   User support email : email Google Anda
 echo   Developer contact email : email Google Anda
 echo Lalu di langkah Scopes tambahkan scope ini:
@@ -44,7 +44,7 @@ echo.
 echo --- TAHAP 4: Buat kredensial Desktop app + download JSON ---
 echo Klik: Create Credentials - OAuth client ID
 echo   Application type : Desktop app
-echo   Name             : YouTube Auto
+echo   Name             : Auto Video Maker
 echo Klik Create, lalu ikon DOWNLOAD pada kredensial yang dibuat.
 echo File .json akan turun ke folder Downloads.
 start "" "https://console.cloud.google.com/apis/credentials"
