@@ -204,7 +204,7 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
                  "-i", str(audio),
                  "-filter_complex", f"[0:v]{vf}[v];[1:a]aresample=44100[a]",
                  "-map", "[v]", "-map", "[a]", "-t", f"{dur:.3f}",
-                 "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-b:a", "160k",
+                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-c:a", "aac", "-b:a", "160k",
                  "-ar", "44100", "-ac", "2", str(clip)],
                 f"adegan {i+1}/{len(pkg.scenes)} (video stok)",
             )
@@ -230,7 +230,7 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
                 ["ffmpeg", "-y", "-loop", "1", "-i", str(bg), "-i", str(audio),
                  "-filter_complex", f"[0:v]{vf}[v];[1:a]aresample=44100[a]",
                  "-map", "[v]", "-map", "[a]", "-t", f"{dur:.3f}",
-                 "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-b:a", "160k",
+                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-c:a", "aac", "-b:a", "160k",
                  "-ar", "44100", "-ac", "2", str(clip)],
                 f"adegan {i+1}/{len(pkg.scenes)}",
             )
@@ -255,17 +255,20 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
             ["ffmpeg", "-y", "-i", str(joined), "-stream_loop", "-1", "-i", str(music),
              "-filter_complex",
              f"[0:v]{vf_sub}[v];[0:a]volume=1.0[voice];[1:a]volume={music_volume}[mus];"
-             "[voice][mus]amix=inputs=2:duration=first:dropout_transition=0[a]",
-             "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "medium",
+             "[voice][mus]amix=inputs=2:duration=first:dropout_transition=0[mix];"
+             "[mix]loudnorm=I=-14:TP=-1.5:LRA=11[a]",
+             "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "medium", "-crf", "18",
              "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(final)],
             "subtitle + musik latar",
         )
     else:
         _run(
             ["ffmpeg", "-y", "-i", str(joined),
-             "-vf", vf_sub, "-c:v", "libx264", "-preset", "medium",
-             "-c:a", "copy", "-movflags", "+faststart", str(final)],
-            "membakar subtitle",
+             "-filter_complex", f"[0:v]{vf_sub}[v];[0:a]loudnorm=I=-14:TP=-1.5:LRA=11[a]",
+             "-map", "[v]", "-map", "[a]",
+             "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(final)],
+            "subtitle + loudnorm",
         )
     if USED_CREDITS:
         (out_dir / "assets_used.json").write_text(

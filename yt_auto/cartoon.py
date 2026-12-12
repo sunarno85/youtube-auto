@@ -618,7 +618,7 @@ def render_story(story: dict, out_dir: Path, log=print) -> Path:
               "-i", str(audio),
               "-vf", vf,
               "-map", "0:v", "-map", "1:a", "-t", f"{dur:.3f}",
-              "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-b:a", "160k",
+              "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-c:a", "aac", "-b:a", "160k",
               "-ar", "44100", "-ac", "2", str(clip)],
              f"adegan kartun {i + 1}/{len(scenes)}")
         clips.append(clip)

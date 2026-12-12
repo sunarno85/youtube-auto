@@ -635,6 +635,11 @@ def make_thumbnail(text: str, seed: str, out_path: str | Path, channel_name: str
     draw.rectangle([0, height - 130, width, height], fill=(0, 0, 0, 120))
     font = _font(88)
     lines = textwrap.wrap(text.upper(), width=16)[:3]
+    while font.size > 40:  # auto-fit: baris terpanjang wajib muat 92% lebar kanvas
+        widest = max(draw.textbbox((0, 0), ln, font=font, stroke_width=4)[2] for ln in lines) if lines else 0
+        if widest <= width * 0.92:
+            break
+        font = _font(font.size - 8)
     y = 90
     for line in lines:
         bbox = draw.textbbox((0, 0), line, font=font, stroke_width=4)
