@@ -17,7 +17,6 @@ NICHES = {
             "tubuhmu memproduksi 25 juta sel baru setiap detik",
             "hidung manusia bisa membedakan lebih dari satu triliun bau",
             "otakmu lebih aktif saat tidur daripada saat terjaga",
-            "rasa sakit bisa berkurang hanya dengan memaki kata umpatan",
             "tubuh manusia mengandung cukup karbon untuk membuat 9.000 pensil",
             "sidik jari setiap orang unik termasuk pada kembar identik",
             "matamu punya otot tercepat di tubuh dan bisa berkedip 15.000 kali sehari",

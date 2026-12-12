@@ -33,6 +33,45 @@ def _record_history(pkg, video_id=None) -> None:
     HISTORY_FILE.write_text(json.dumps(hist[-200:], indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+import re as _re
+
+_RISKY_PATTERNS = [
+    (r"\b(pasti kaya|kaya mendadak|garansi 100|uang instan|cepat kaya|dijamin berhasil)\b", "janji hasil instan"),
+    (r"\b(menyembuhkan|sembuh total|obat mujarab|tanpa minum obat)\b", "klaim penyembuhan medis"),
+    (r"\b(anjir|anjing|bangsat|bajingan|kampret|sialan|tolol|fuck|shit|bitch)\b", "kata kasar"),
+]
+
+
+def safety_violations(pkg) -> list:
+    """Deteksi konten berisiko demonetisasi/pelanggaran pada judul+naskah."""
+    text = (pkg.title + " " + pkg.description + " " + " ".join(pkg.scenes)).lower()
+    out = []
+    for pat, label in _RISKY_PATTERNS:
+        if _re.search(pat, text):
+            out.append(label)
+    if pkg.title.count("!") > 2:
+        out.append("tanda seru berlebihan di judul")
+    words = [w for w in _re.findall(r"[A-Za-z]+", pkg.title) if len(w) > 2]
+    if len(words) >= 4 and sum(1 for w in words if w.isupper()) / len(words) > 0.6:
+        out.append("judul huruf besar berlebihan")
+    return out
+
+
+def _append_credits(pkg, folder) -> None:
+    """Sertakan kredit lisensi aset (CC-BY) ke deskripsi sebelum upload."""
+    f = Path(folder) / "assets_used.json"
+    if not f.exists():
+        return
+    try:
+        credits = json.loads(f.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if credits:
+        pkg.description = (pkg.description.rstrip()
+                           + "\n\nIlustrasi (Openverse):\n"
+                           + "\n".join(f"- {c}" for c in credits))[:5000]
+
+
 def _qa_frame(video_path: Path) -> float:
     """Gerbang kualitas: frame di detik ke-1 tidak boleh hitam/putih kosong."""
     import subprocess
@@ -71,6 +110,11 @@ def run_one(niche=None, mode=None, topic=None, voice=None, privacy=None,
     (out_dir / "script.json").write_text(
         json.dumps(pkg.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
     log(f"      Judul: {pkg.title}")
+    violations = safety_violations(pkg)
+    if violations:
+        log(f"      [SAFETY] pelanggaran terdeteksi: {violations} -> paksa private, publish otomatis dibatalkan")
+        if privacy == "public":
+            privacy = "private"
 
     log("[2/4] Merender video (TTS + visual + subtitle)...")
     video = render_video(pkg, voice, out_dir, float(cfg.get("music_volume", 0.12)))
@@ -82,8 +126,9 @@ def run_one(niche=None, mode=None, topic=None, voice=None, privacy=None,
                              out_dir / "thumbnail.jpg", cfg.get("channel_name", ""))
 
     result = {"video": str(video), "thumbnail": str(thumb), "script": pkg.to_dict(),
-              "video_id": None}
+              "video_id": None, "safety_violations": violations}
     if do_upload:
+        _append_credits(pkg, out_dir)
         log(f"[4/4] Mengunggah ke YouTube (privasi={privacy})...")
         result["video_id"] = upload_video(video, pkg, privacy, thumb, log=log)
     else:
@@ -98,16 +143,7 @@ def upload_existing(folder: str | Path, privacy: str | None = None, log=print) -
     if not folder.is_absolute():
         folder = ROOT / folder
     pkg = ScriptPackage(**json.loads((folder / "script.json").read_text(encoding="utf-8")))
-    credits_file = folder / "assets_used.json"
-    if credits_file.exists():
-        try:
-            credits = json.loads(credits_file.read_text(encoding="utf-8"))
-            if credits:
-                pkg.description = (pkg.description.rstrip()
-                                   + "\n\nIlustrasi (Openverse):\n"
-                                   + "\n".join(f"- {c}" for c in credits))[:5000]
-        except Exception:
-            pass
+    _append_credits(pkg, folder)
     videos = sorted(folder.glob("*.mp4"))
     if not videos:
         raise RuntimeError(f"Tidak ada .mp4 di {folder}")
@@ -155,8 +191,10 @@ def run_loop(times: list[str], niche=None, mode=None, voice=None, privacy="priva
                               topic=(due or {}).get("topic"),
                               voice=voice, privacy=privacy,
                               do_upload=True, log=log)
-                if publish_after and res.get("video_id"):
+                if publish_after and res.get("video_id") and not res.get("safety_violations"):
                     publish_video(res["video_id"], "public", log=log)
+                elif res.get("safety_violations"):
+                    log(f"[scheduler] Publish otomatis DIBATALKAN (safety) untuk {res.get('video_id')}")
             except Exception as exc:
                 log(f"[scheduler] Gagal: {exc}")
         # bersihkan penanda kemarin
