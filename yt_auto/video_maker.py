@@ -86,7 +86,7 @@ def _make_ass(scenes: list, timings: list, mode: str, out: Path) -> Path:
     play_res = "1080x1920" if mode == "shorts" else "1920x1080"
     font_size = 58 if mode == "shorts" else 44
     margin_v = 320 if mode == "shorts" else 60  # hindari UI bawah Shorts (±20% bawah layar)
-    per_line = 32 if mode == "shorts" else 46
+    per_line = 28 if mode == "shorts" else 42  # aman di dalam margin (anti off-screen)
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {play_res.split('x')[0]}
@@ -210,7 +210,8 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
             )
         else:
             bg = make_background(width, height, f"{pkg.topic}-{i}", kw, work / f"bg_{i:03d}.jpg",
-                                 label=label, scene_text=sentence)
+                                 label=label, scene_text=sentence,
+                                 prefer_icon=(pkg.niche == "islami"))
             total_frames = max(int(dur * 30), 1)
             # variasi gerak per adegan: zoom-in, zoom-out, pan-kanan, pan-kiri
             motions = [

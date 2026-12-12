@@ -68,13 +68,26 @@ def _thumbnail_text(topic: str) -> str:
     return " ".join(keep).upper()[:36]
 
 
+def _fit_shorts_title(title: str) -> str:
+    """Tambah #shorts tanpa memotong kata di tengah."""
+    if "#shorts" in title.lower():
+        return title[:100]
+    base = title.strip()
+    if len(base) + 8 <= 100:
+        return base + " #shorts"
+    cut = base[:91].rsplit(" ", 1)[0].rstrip(" :,-")
+    return (cut + " #shorts")[:100]
+
+
 def template_script(niche: str, mode: str, topic: str | None = None,
                     avoid_topics: set[str] | None = None) -> ScriptPackage:
     data = NICHES[niche]
     if not topic:
         pool = [t for t in data["topics"] if t not in (avoid_topics or set())] or data["topics"]
         topic = random.choice(pool)
-    hook = random.choice(data["hooks"]).format(topic=topic, topic_cap=_cap(topic))
+    # Hook wajib menyebut topik agar visual adegan pertama relevan dengan materi
+    hooks_pool = [h for h in data["hooks"] if "{topic" in h] or data["hooks"]
+    hook = random.choice(hooks_pool).format(topic=topic, topic_cap=_cap(topic))
     middles = random.sample(data["middles"], k=min(3, len(data["middles"])))
     closing = random.choice(data["closings"])
 
@@ -90,8 +103,8 @@ def template_script(niche: str, mode: str, topic: str | None = None,
         ]
 
     title = _title_from_topic(topic, niche)
-    if mode == "shorts" and "#shorts" not in title:
-        title = (title[:92].rstrip() + " #shorts")[:100]
+    if mode == "shorts":
+        title = _fit_shorts_title(title)
 
     desc_lines = [
         scenes[0],
@@ -176,7 +189,7 @@ def _ai_script(niche: str, mode: str, topic: str | None, cfg: dict) -> ScriptPac
         return None
     title = str(payload.get("title", ""))[:100]
     if mode == "shorts" and "#shorts" not in title.lower():
-        title = (title[:92].rstrip() + " #shorts")[:100]
+        title = _fit_shorts_title(title)
     return ScriptPackage(
         niche=niche,
         mode=mode,

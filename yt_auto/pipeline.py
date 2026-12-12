@@ -31,6 +31,22 @@ def _record_history(pkg, video_id=None) -> None:
     HISTORY_FILE.write_text(json.dumps(hist[-200:], indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def _qa_frame(video_path: Path) -> float:
+    """Gerbang kualitas: frame di detik ke-1 tidak boleh hitam/putih kosong."""
+    import subprocess
+
+    from PIL import Image
+
+    qa = video_path.parent / "_qa.jpg"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "1", "-i", str(video_path),
+                    "-frames:v", "1", str(qa)], check=True, capture_output=True, timeout=60)
+    px = list(Image.open(qa).convert("L").resize((72, 128)).getdata())
+    mean = sum(px) / len(px)
+    if mean < 4 or mean > 252:
+        raise RuntimeError(f"QA frame gagal (luminance {mean:.0f}): video gelap/terang kosong, upload dibatalkan")
+    return mean
+
+
 def run_one(niche=None, mode=None, topic=None, voice=None, privacy=None,
             do_upload=False, log=print) -> dict:
     cfg = load_config()
@@ -53,6 +69,7 @@ def run_one(niche=None, mode=None, topic=None, voice=None, privacy=None,
     log("[2/4] Merender video (TTS + visual + subtitle)...")
     video = render_video(pkg, voice, out_dir, float(cfg.get("music_volume", 0.12)))
     log(f"      Video: {video}")
+    log(f"      QA frame: luminance {_qa_frame(Path(video)):.0f} (OK)")
 
     log("[3/4] Membuat thumbnail...")
     thumb = make_thumbnail(pkg.thumbnail_text or pkg.topic, pkg.topic,
@@ -96,13 +113,24 @@ def upload_existing(folder: str | Path, privacy: str | None = None, log=print) -
 
 
 def run_loop(times: list[str], niche=None, mode=None, voice=None, privacy="private",
-             log=print, should_stop=None, publish_after: bool = False):
-    """Scheduler sederhana: buat+upload 1 video pada tiap jam di daftar `times` (HH:MM).
+             log=print, should_stop=None, publish_after: bool = False, calendar_file=None):
+    """Scheduler: buat+upload 1 video pada tiap slot.
 
-    publish_after=True: setelah upload private berhasil, video langsung
-    dipublikasikan (mode publik penuh untuk jadwal harian).
+    Bila ada kalender (output/konten-30-hari.json dari buat_kalender.py), slot
+    memakai niche+topik dari kalender pada menit yang tepat; slot lain memakai
+    niche default. publish_after=True: upload private itu langsung dipublikasikan.
     """
+    cal_path = Path(calendar_file) if calendar_file else OUTPUT / "konten-30-hari.json"
+    calendar: list = []
+    if cal_path.exists():
+        try:
+            calendar = json.loads(cal_path.read_text(encoding="utf-8"))
+        except Exception:
+            calendar = []
     log(f"[scheduler] Aktif pukul: {', '.join(times)} (privasi={privacy}, publish_otomatis={publish_after})")
+    if calendar:
+        log(f"[scheduler] Kalender aktif: {len(calendar)} slot "
+            f"{calendar[0].get('datetime')} s.d. {calendar[-1].get('datetime')}")
     done_today = set()
     while True:
         if should_stop and should_stop():
@@ -110,11 +138,16 @@ def run_loop(times: list[str], niche=None, mode=None, voice=None, privacy="priva
             return
         now = datetime.now()
         hhmm = now.strftime("%H:%M")
-        key = f"{now.date()}_{hhmm}"
-        if hhmm in times and key not in done_today:
-            done_today.add(key)
+        now_str = now.strftime("%Y-%m-%d %H:%M")
+        due = next((e for e in calendar if e.get("datetime") == now_str), None)
+        slot_key = due["datetime"] if due else f"{now.date()}_{hhmm}"
+        if (due or hhmm in times) and slot_key not in done_today:
+            done_today.add(slot_key)
             try:
-                res = run_one(niche=niche, mode=mode, voice=voice, privacy=privacy,
+                res = run_one(niche=(due or {}).get("niche") or niche,
+                              mode=(due or {}).get("mode") or mode,
+                              topic=(due or {}).get("topic"),
+                              voice=voice, privacy=privacy,
                               do_upload=True, log=log)
                 if publish_after and res.get("video_id"):
                     publish_video(res["video_id"], "public", log=log)

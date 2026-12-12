@@ -58,8 +58,12 @@ def _palette(seed: str):
 # ---------------------------------------------------------------------------
 
 _THEME_WORDS = [
+    ("masjid", "mosque"), ("ramadan", "mosque"),
+    ("salat", "pray"), ("sholat", "pray"), ("shalat", "pray"),
+    ("doa", "pray"), ("berdoa", "pray"), ("sembahyang", "pray"),
+    ("kurma", "dates"), ("ngaji", "book"), ("quran", "book"), ("alquran", "book"),
     ("matahari", "sun"), ("bulan", "moon"), ("tidur", "moon"), ("mimpi", "moon"),
-    ("otak", "brain"), ("jantung", "heart"), ("hati", "heart"),
+    ("otak", "brain"), ("jantung", "heart"),
     ("mata", "eye"), ("penglihatan", "eye"), ("melihat", "eye"),
     ("telinga", "ear"), ("pendengaran", "ear"), ("mendengar", "ear"),
     ("hidung", "wind"), ("bau", "wind"), ("udara", "wind"), ("napas", "wind"),
@@ -76,10 +80,6 @@ _THEME_WORDS = [
     ("makanan", "apple"), ("buah", "apple"), ("apel", "apple"), ("makan", "apple"),
     ("jam", "clock"), ("waktu", "clock"), ("menit", "clock"), ("detik", "clock"), ("menunda", "clock"),
     ("bintang", "star"), ("langit", "star"),
-    ("masjid", "mosque"), ("ramadan", "mosque"),
-    ("salat", "pray"), ("sholat", "pray"), ("shalat", "pray"),
-    ("doa", "pray"), ("berdoa", "pray"), ("sembahyang", "pray"),
-    ("kurma", "dates"), ("ngaji", "book"), ("quran", "book"), ("alquran", "book"),
 ]
 
 _COLORS_ID = {
@@ -467,7 +467,8 @@ def _round_rect(draw: ImageDraw.ImageDraw, box, radius: int, **kw):
 
 
 def make_background(width: int, height: int, seed: str, keyword: str, out_path: str | Path,
-                    label: str = "", layout: str | None = None, scene_text: str = "") -> Path:
+                    label: str = "", layout: str | None = None, scene_text: str = "",
+                    prefer_icon: bool = False) -> Path:
     # tema terdeteksi dari kalimat/topik -> palet warna latar mengikuti tema
     theme, color_name = (None, None)
     if layout != "plain":
@@ -500,7 +501,7 @@ def make_background(width: int, height: int, seed: str, keyword: str, out_path: 
 
     # Aset utama: foto stok bebas lisensi sesuai tema materi (fallback ikon gambar sendiri)
     photo_mode = False
-    if theme is not None and layout != "plain":
+    if theme is not None and layout != "plain" and not prefer_icon:
         try:
             from .stock import photo_for_theme
 
