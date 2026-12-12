@@ -9,7 +9,7 @@ async def _synth(text: str, voice: str, out: Path) -> None:
     await edge_tts.Communicate(text, voice).save(str(out))
 
 
-def synthesize(text: str, voice: str, out_path: str | Path, retries: int = 4) -> Path:
+def synthesize(text: str, voice: str, out_path: str | Path, retries: int = 6) -> Path:
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     last_exc: Exception | None = None
@@ -25,5 +25,5 @@ def synthesize(text: str, voice: str, out_path: str | Path, retries: int = 4) ->
                 print(f"[tts] percobaan {attempt} gagal ({exc}), ulangi...")
                 import time
 
-                time.sleep(3 * attempt)
+                time.sleep(4 * attempt)
     raise RuntimeError(f"TTS gagal setelah {retries}x coba: {last_exc}")

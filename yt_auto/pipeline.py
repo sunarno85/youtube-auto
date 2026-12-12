@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .config import ROOT, load_config
 from .script_gen import ScriptPackage, generate_script
-from .uploader import upload_video
+from .uploader import publish_video, upload_video
 from .video_maker import render_video
 from .visuals import make_thumbnail
 
@@ -96,9 +96,13 @@ def upload_existing(folder: str | Path, privacy: str | None = None, log=print) -
 
 
 def run_loop(times: list[str], niche=None, mode=None, voice=None, privacy="private",
-             log=print, should_stop=None):
-    """Scheduler sederhana: buat+upload 1 video pada tiap jam di daftar `times` (HH:MM)."""
-    log(f"[scheduler] Aktif pukul: {', '.join(times)} (privasi={privacy})")
+             log=print, should_stop=None, publish_after: bool = False):
+    """Scheduler sederhana: buat+upload 1 video pada tiap jam di daftar `times` (HH:MM).
+
+    publish_after=True: setelah upload private berhasil, video langsung
+    dipublikasikan (mode publik penuh untuk jadwal harian).
+    """
+    log(f"[scheduler] Aktif pukul: {', '.join(times)} (privasi={privacy}, publish_otomatis={publish_after})")
     done_today = set()
     while True:
         if should_stop and should_stop():
@@ -110,8 +114,10 @@ def run_loop(times: list[str], niche=None, mode=None, voice=None, privacy="priva
         if hhmm in times and key not in done_today:
             done_today.add(key)
             try:
-                run_one(niche=niche, mode=mode, voice=voice, privacy=privacy,
-                        do_upload=True, log=log)
+                res = run_one(niche=niche, mode=mode, voice=voice, privacy=privacy,
+                              do_upload=True, log=log)
+                if publish_after and res.get("video_id"):
+                    publish_video(res["video_id"], "public", log=log)
             except Exception as exc:
                 log(f"[scheduler] Gagal: {exc}")
         # bersihkan penanda kemarin

@@ -7,6 +7,7 @@
 import hashlib
 import math
 import random
+import re
 import textwrap
 from pathlib import Path
 
@@ -73,8 +74,12 @@ _THEME_WORDS = [
     ("ponsel", "phone"), ("telepon", "phone"), ("handphone", "phone"),
     ("komputer", "phone"), ("gawai", "phone"),
     ("makanan", "apple"), ("buah", "apple"), ("apel", "apple"), ("makan", "apple"),
-    ("jam", "clock"), ("waktu", "clock"),
+    ("jam", "clock"), ("waktu", "clock"), ("menit", "clock"), ("detik", "clock"), ("menunda", "clock"),
     ("bintang", "star"), ("langit", "star"),
+    ("masjid", "mosque"), ("ramadan", "mosque"),
+    ("salat", "pray"), ("sholat", "pray"), ("shalat", "pray"),
+    ("doa", "pray"), ("berdoa", "pray"), ("sembahyang", "pray"),
+    ("kurma", "dates"), ("ngaji", "book"), ("quran", "book"), ("alquran", "book"),
 ]
 
 _COLORS_ID = {
@@ -88,6 +93,7 @@ _THEME_PALETTES = {
     "brain": 0, "heart": 7, "eye": 1, "ear": 2, "moon": 5, "sun": 2, "bolt": 5,
     "book": 1, "money": 3, "tree": 3, "drop": 1, "star": 5, "phone": 4,
     "music": 4, "apple": 7, "clock": 5, "run": 2, "wind": 1, "tongue": 4,
+    "mosque": 3, "pray": 3, "dates": 2,
 }
 _COLOR_PALETTES = {
     "biru": 1, "merah": 7, "kuning": 5, "hijau": 3, "ungu": 0,
@@ -169,18 +175,23 @@ def _palette_for(theme, color_name, seed: str):
     return _palette(seed)
 
 
+def _word_hit(kw: str, low: str) -> bool:
+    """Cocok kata utuh (+ akhiran -nya/-mu/-ku/-lah/-kah), bukan substring di tengah kata lain."""
+    return re.search(rf"\b{re.escape(kw)}(?:nya|lah|kah|mu|ku)?\b", low) is not None
+
+
 def _detect_theme(text: str):
     low = (text or "").lower()
     # "warna biru/merah/..." eksplisit menang atas kata tema lain (mis. "merasa" mengandung "rasa")
     if "warna" in low:
         for name in _COLORS_ID:
-            if name in low:
+            if _word_hit(name, low):
                 return "color", name
     for kw, theme in _THEME_WORDS:
-        if kw in low:
+        if _word_hit(kw, low):
             return theme, None
     for name in _COLORS_ID:
-        if name in low:
+        if _word_hit(name, low):
             return "color", name
     if "warna" in low:
         return "palette", None
@@ -364,6 +375,49 @@ def _ill_tongue(d, s):
         d.ellipse([(cx-0.03)*s, (cy-0.03)*s, (cx+0.03)*s, (cy+0.03)*s], fill=dark)
 
 
+def _ill_mosque(d, s):
+    white, dark, gold = (248, 250, 252, 255), (15, 23, 42, 255), (250, 204, 21, 255)
+    w = max(3, s // 26)
+    # menara samping
+    for x0 in (0.10, 0.84):
+        d.rectangle([s*x0, s*0.34, s*(x0+0.06), s*0.86], fill=white, outline=dark, width=w)
+        d.ellipse([s*(x0-0.015), s*0.24, s*(x0+0.075), s*0.40], fill=white, outline=dark, width=w)
+    # bangunan utama + kubah
+    d.rectangle([s*0.20, s*0.60, s*0.80, s*0.86], fill=white, outline=dark, width=w)
+    d.ellipse([s*0.32, s*0.20, s*0.68, s*0.64], fill=white, outline=dark, width=w)
+    d.rectangle([s*0.30, s*0.58, s*0.70, s*0.86], fill=white)
+    # bulan sabit emas di puncak
+    d.line([(s*0.5, s*0.20), (s*0.5, s*0.10)], fill=gold, width=max(3, s//22))
+    d.ellipse([s*0.455, s*0.03, s*0.545, s*0.13], fill=gold)
+    d.ellipse([s*0.485, s*0.015, s*0.575, s*0.115], fill=(0, 0, 0, 0))
+    # pintu melengkung
+    d.pieslice([s*0.44, s*0.62, s*0.56, s*0.86], 180, 360, fill=dark)
+    d.rectangle([s*0.44, s*0.74, s*0.56, s*0.86], fill=dark)
+
+
+def _ill_pray(d, s):
+    skin, dark = (240, 180, 140, 255), (120, 70, 40, 255)
+    w = max(3, s // 24)
+    # dua telapak terlipat (ikon doa sederhana)
+    d.ellipse([s*0.28, s*0.30, s*0.52, s*0.80], fill=skin, outline=dark, width=w)
+    d.ellipse([s*0.48, s*0.30, s*0.72, s*0.80], fill=skin, outline=dark, width=w)
+    for fx in (0.56, 0.62, 0.68):
+        d.line([(s*fx, s*0.36), (s*(fx-0.03), s*0.66)], fill=dark, width=max(2, s//34))
+    # lengan baju
+    d.rectangle([s*0.26, s*0.76, s*0.44, s*0.90], fill=(255, 255, 255, 255), outline=dark, width=w)
+    d.rectangle([s*0.56, s*0.76, s*0.74, s*0.90], fill=(255, 255, 255, 255), outline=dark, width=w)
+
+
+def _ill_dates(d, s):
+    brown, dark = (146, 64, 14, 255), (69, 26, 3, 255)
+    d.line([(s*0.5, s*0.06), (s*0.5, s*0.34)], fill=(101, 67, 33, 255), width=max(4, s//16))
+    d.line([(s*0.5, s*0.16), (s*0.24, s*0.26)], fill=(22, 163, 74, 255), width=max(3, s//22))
+    d.line([(s*0.5, s*0.16), (s*0.76, s*0.26)], fill=(22, 163, 74, 255), width=max(3, s//22))
+    w = max(2, s // 30)
+    for cx, cy in [(0.37, 0.42), (0.50, 0.46), (0.63, 0.42), (0.43, 0.60), (0.57, 0.60), (0.50, 0.74)]:
+        d.ellipse([(cx-0.07)*s, (cy-0.11)*s, (cx+0.07)*s, (cy+0.11)*s], fill=brown, outline=dark, width=w)
+
+
 def _ill_palette(d, s):
     cols = [(239, 68, 68, 255), (249, 115, 22, 255), (234, 179, 8, 255),
             (34, 197, 94, 255), (59, 130, 246, 255), (147, 51, 234, 255)]
@@ -388,6 +442,7 @@ _PAINTERS = {
     "money": _ill_money, "tree": _ill_tree, "drop": _ill_drop, "star": _ill_star,
     "phone": _ill_phone, "music": _ill_music, "apple": _ill_apple, "clock": _ill_clock,
     "run": _ill_run, "wind": _ill_wind, "tongue": _ill_tongue, "palette": _ill_palette,
+    "mosque": _ill_mosque, "pray": _ill_pray, "dates": _ill_dates,
 }
 
 
@@ -525,6 +580,11 @@ def make_background(width: int, height: int, seed: str, keyword: str, out_path: 
         words = kw.upper().split()
         first, rest = words[0], " ".join(words[1:])
         big_font = _font(max(90, width // 5))
+        while big_font.size > 44:  # pastikan kata muat di lebar kanvas (zona aman zoom)
+            bb = draw.textbbox((0, 0), first, font=big_font, stroke_width=4)
+            if bb[2] - bb[0] <= width * 0.86:
+                break
+            big_font = _font(big_font.size - 12)
         ring_r = int(width * 0.30)
         cx, cy = width // 2, int(height * (0.64 if has_ill else 0.42))
         draw.ellipse([cx - ring_r, cy - ring_r, cx + ring_r, cy + ring_r],

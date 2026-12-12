@@ -36,6 +36,9 @@ THEME_QUERIES = {
     "run": ["athlete running race", "runner sunrise sport"],
     "wind": ["wind blowing leaves", "fresh air nature breeze"],
     "palette": ["colorful paint colors", "rainbow colors abstract"],
+    "mosque": ["mosque architecture", "islamic mosque sunset"],
+    "pray": ["person praying hands", "muslim praying mosque"],
+    "dates": ["dates fruit food", "ramadan dates food"],
 }
 
 
@@ -65,6 +68,17 @@ def _download(url: str, timeout: int = 25) -> bytes:
     return r.content
 
 
+def _title_relevant(title: str, query: str) -> bool:
+    """Judul aset wajib mengandung minimal satu kata kunci kueri (cegah hasil meleset)."""
+    import re as _re
+
+    title_low = (title or "").lower()
+    if len(title_low.strip()) < 3:
+        return True  # tanpa judul tidak bisa dinilai; terima apa adanya
+    tokens = [w for w in _re.split(r"[^a-z0-9]+", query.lower()) if len(w) > 2]
+    return any(tok in title_low for tok in tokens)
+
+
 def _valid_image(data: bytes) -> bool:
     from PIL import Image
     import io
@@ -85,7 +99,11 @@ def fetch_photo(query: str) -> tuple[Path, dict] | tuple[None, None]:
     img_path, meta_path = _cache_paths(query)
     if img_path.exists() and meta_path.exists():
         try:
-            return img_path, json.loads(meta_path.read_text(encoding="utf-8"))
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if _title_relevant(meta.get("title", ""), query):
+                return img_path, meta
+            img_path.unlink(missing_ok=True)  # cache lama tidak relevan -> buang
+            meta_path.unlink(missing_ok=True)
         except Exception:
             pass
 
@@ -101,12 +119,15 @@ def fetch_photo(query: str) -> tuple[Path, dict] | tuple[None, None]:
             except Exception as exc2:
                 last_exc = exc2
                 continue
+        results = sorted(results, key=lambda it: int(it.get("width") or 0), reverse=True)
         for item in results:
             url = item.get("url")
             if not url:
                 continue
             width = int(item.get("width") or 0)
             if width and width < 700:
+                continue
+            if not _title_relevant(item.get("title") or "", query):
                 continue
             for attempt in range(4):
                 try:
@@ -157,6 +178,9 @@ THEME_VIDEO_QUERIES = {
     "run": ["athlete running race", "runner training sport"],
     "wind": ["wind blowing grass leaves", "breeze nature"],
     "palette": ["colorful paint abstract", "rainbow colors flowing"],
+    "mosque": ["mosque prayer", "islamic mosque architecture"],
+    "pray": ["person praying", "hands praying"],
+    "dates": ["dates fruit", "ramadan food"],
 }
 
 
@@ -239,7 +263,11 @@ def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024) -> tuple[Path, di
     vid_path, meta_path = _video_cache_paths(query)
     if vid_path.exists() and meta_path.exists() and vid_path.stat().st_size > 100_000:
         try:
-            return vid_path, json.loads(meta_path.read_text(encoding="utf-8"))
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if _title_relevant(meta.get("title", ""), query):
+                return vid_path, meta
+            vid_path.unlink(missing_ok=True)  # cache lama tidak relevan -> buang
+            meta_path.unlink(missing_ok=True)
         except Exception:
             pass
 
@@ -261,6 +289,8 @@ def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024) -> tuple[Path, di
                 continue
             if not (lic_n.startswith("cc0") or "ccby" in lic_n
                     or "publicdomain" in lic_n or lic_n == "pd"):
+                continue
+            if not _title_relevant(item.get("title") or "", query):
                 continue
             files = [f for f in (item.get("files") or []) if f.get("url")]
             files.sort(key=lambda f: (0 if str(f.get("url", "")).lower().endswith(".mp4") else 1,

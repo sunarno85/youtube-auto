@@ -122,13 +122,17 @@ def _video_info(path: Path) -> tuple[float, int, int]:
         return 0.0, 0, 0
 
 
-def _try_stock_video(sentence: str, topic: str):
+def _try_stock_video(sentence: str, topic: str, niche: str = ""):
     """Footage video stok asli sesuai tema kalimat (fallback None -> foto/ikon)."""
     theme, color = _detect_theme(sentence)
     if theme is None:
         theme, color = _detect_theme(topic)
     if theme is None or theme == "book":
         # Buku: foto close-up membaca lebih pasti relevan daripada klip acara (sering logo/intro)
+        return None
+    if niche == "islami":
+        # Footage Commons untuk tema Islami terlalu tidak terprediksi relevansinya;
+        # pakai foto masjid/kurma/doa atau ikon gambar sendiri yang pasti sesuai materi.
         return None
     try:
         from .stock import video_for_theme
@@ -177,7 +181,7 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
         label = f"{tag_map.get(pkg.niche, 'VIDEO')} {i + 1}"
         clip = work / f"clip_{i:03d}.mp4"
 
-        stock_vid = _try_stock_video(sentence, pkg.topic)
+        stock_vid = _try_stock_video(sentence, pkg.topic, pkg.niche)
         if stock_vid:
             # Footage video asli/animasi bergerak sesuai materi kalimat ini
             vpath, meta, (vdur, vw, vh) = stock_vid

@@ -177,8 +177,8 @@ class App(tk.Tk):
 
             def worker():
                 run_loop(times, niche=p["niche"], mode=p["mode"], voice=p["voice"],
-                         privacy=p["privacy"], log=self.log,
-                         should_stop=self._stop_event.is_set)
+                         privacy="private", log=self.log,
+                         should_stop=self._stop_event.is_set, publish_after=True)
 
             threading.Thread(target=worker, daemon=True).start()
             self.scheduler_running = True

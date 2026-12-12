@@ -55,6 +55,8 @@ def main():
     sched.add_argument("--voice", choices=list(VOICES.values()))
     sched.add_argument("--privacy", choices=["private", "unlisted", "public"], default="private")
     sched.add_argument("--times", help="Jam upload, pisah koma. Contoh: 07:00,12:00,19:00")
+    sched.add_argument("--publish", action="store_true",
+                       help="Publikasikan otomatis setelah upload (default: tetap private)")
 
     args = p.parse_args()
     cfg = load_config()
@@ -85,7 +87,7 @@ def main():
     if args.cmd == "schedule":
         times = [t.strip() for t in (args.times or ",".join(cfg["schedule"])).split(",") if t.strip()]
         run_loop(times, niche=args.niche, mode=args.mode, voice=args.voice,
-                 privacy=args.privacy)
+                 privacy=args.privacy, publish_after=args.publish)
         return
 
     count = args.count if args.cmd == "auto" else 1
