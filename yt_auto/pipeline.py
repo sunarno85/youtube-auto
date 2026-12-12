@@ -123,7 +123,7 @@ def run_one(niche=None, mode=None, topic=None, voice=None, privacy=None,
 
     log("[3/4] Membuat thumbnail...")
     thumb = make_thumbnail(pkg.thumbnail_text or pkg.topic, pkg.topic,
-                             out_dir / "thumbnail.jpg", cfg.get("channel_name", ""))
+                             out_dir / "thumbnail.jpg", cfg.get("channel_name", ""), use_photo=True)
 
     result = {"video": str(video), "thumbnail": str(thumb), "script": pkg.to_dict(),
               "video_id": None, "safety_violations": violations}

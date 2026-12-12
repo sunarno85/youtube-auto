@@ -627,10 +627,28 @@ def make_background(width: int, height: int, seed: str, keyword: str, out_path: 
     return out
 
 
-def make_thumbnail(text: str, seed: str, out_path: str | Path, channel_name: str = "") -> Path:
+def make_thumbnail(text: str, seed: str, out_path: str | Path, channel_name: str = "",
+                   use_photo: bool = False) -> Path:
     width, height = 1280, 720
-    path = make_background(width, height, seed, "", out_path, layout="plain")
-    img = Image.open(path).convert("RGB")
+    img = None
+    if use_photo:
+        # thumbnail memakai foto stok sesuai topik (klik lebih kuat), fallback gradien
+        try:
+            from .stock import photo_for_theme
+
+            theme, color_name = _detect_theme(f"{seed} {text}")
+            if theme is None:
+                theme, color_name = _detect_theme(seed)
+            if theme is not None:
+                variant = int(hashlib.md5(seed.encode("utf-8")).hexdigest(), 16) % 4
+                photo_path, _meta = photo_for_theme(theme, color_name, variant)
+                if photo_path:
+                    img = _photo_base(photo_path, width, height)
+        except Exception:
+            img = None
+    if img is None:
+        path = make_background(width, height, seed, "", out_path, layout="plain")
+        img = Image.open(path).convert("RGB")
     draw = ImageDraw.Draw(img, "RGBA")
     # panel aksen
     draw.rectangle([0, height - 130, width, height], fill=(0, 0, 0, 120))

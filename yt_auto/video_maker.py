@@ -95,7 +95,7 @@ PlayResY: {play_res.split('x')[1]}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Arial,{font_size},&H00FFFFFF,&H0000FFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,4,2,2,60,60,{margin_v},1
+Style: Default,Arial,{font_size},&H00FFFFFF,&H0000FFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,2,60,60,{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -223,9 +223,9 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
                 f"z='1.12':x='(iw-iw/zoom)*(1-on/{total_frames})':y='ih/2-(ih/zoom/2)'",
             ]
             vf = (
-                f"scale={width*2}:{height*2},"
                 f"zoompan={motions[i % len(motions)]}:"
                 f"d={total_frames}:s={width}x{height}:fps=30,"
+                f"eq=saturation=1.08:contrast=1.05,"
                 f"fade=t=in:st=0:d=0.18,fade=t=out:st={max(dur-0.3, 0)}:d=0.3,format=yuv420p"
             )
             _run(
