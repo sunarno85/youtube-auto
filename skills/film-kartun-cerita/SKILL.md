@@ -2,7 +2,7 @@
 
 Buat **film kartun cerita pendek orisinal** (vertikal 1080x1920, gaya Shorts) dengan engine
 2D bawaan repo ini (`yt_auto/cartoon.py`): karakter chibi digambar Pillow per frame
-(12 fps), dianimasikan berjalan/berbicara/berekspresi mengikuti naskah, dengan latar
+(24 fps, halus), dianimasikan berjalan/berbicara/berekspresi mengikuti naskah, dengan latar
 desa/hutan/kamar, properti (lampu/buku), subtitle karaoke, lalu di-upload & diterbitkan.
 
 Gunakan skill ini bila diminta: "film kartun", "video cerita kartun", "animasi cerita",
@@ -13,7 +13,9 @@ berdialog. Untuk video fakta/motivasi non-cerita, pakai skill `video-animasi`.
 
 - **Karakter & cerita 100% orisinal.** Jangan memakai tokoh/logo/lagu dari kartun berhak
   cipta (Doraemon, Woody, tokoh Disney, dsb.) dan jangan meniru gaya seniman tertentu.
-- Struktur Shorts (±20–45 detik): 4–6 adegan, satu kalimat per adegan.
+- Struktur Shorts: versi pendek 4–6 adegan (±20 detik) atau versi penuh **±60 detik
+  (11–13 adegan, ±5 detik per adegan)** — pilihan default yang paling disukai penonton.
+  Satu kalimat per adegan; periksa durasi total dari log render (`[kartun] adegan selesai`).
   Alur: pembuka (siapa+tempat) → keinginan/masalah → usaha/ketakutan → penyelesaian →
   penutup hangat + ajakan komentar.
 - Setiap adegan: satu pembicara (narator atau nama karakter), ekspresi sesuai isi kalimat
@@ -67,6 +69,17 @@ People & Blogs dengan kredit deskripsi otomatis.
 - Kamera `pan`: latar bergeser mengikuti arah jalan (parallax dua lapis).
 - Malam: bintang berkelip, bulan sabit, kunang-kunang beterbangan di hutan.
 - Subtitle karaoke per kata (dari `video_maker`) menyorot mengikuti voiceover.
+
+## Gaya anime khas Indonesia & kehalusan gerak (bawaan engine)
+
+- **Anime**: mata besar berkilau (iris cokelat + 2 highlight + bulu mata tebal), rambut
+  bergerigi, kedip alami tiap ±3,4 detik, ayunan kuncir mengikuti langkah (secondary motion).
+- **Khas Indonesia** via field karakter: `rambut: "peci"` (Bimo), `"hijab"` (+ `hijab_warna`,
+  Sari/Ibu), `"sanggul"` + `dress: true` (Nenek berkebaya), `motif: "batik"` (pola batik di
+  baju/dress), `kulit`: ragam sawo matang/kuning langsat/cokelat, `mata`: warna iris.
+  Preset nama (Bimo/Sari/Nenek) sudah membawa kombinasi ini — cukup pakai nama di JSON.
+- **Halus**: 24 fps, kamera pan pakai easing smoothstep, fade in/out 0,15–0,25 dtk
+  antar-adegan, bob langkah sinusoidal. Jangan pakai `pan` linear mendadak.
 
 ## QA sebelum publish (wajib)
 

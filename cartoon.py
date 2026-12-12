@@ -16,7 +16,7 @@ try:
 except Exception:
     pass
 
-from yt_auto.cartoon import DEMO_STORY, _audio_duration, render_story
+from yt_auto.cartoon import DEMO_STORY_60 as DEMO_STORY, _audio_duration, render_story
 from yt_auto.config import ROOT
 from yt_auto.script_gen import ScriptPackage
 from yt_auto.uploader import publish_video, upload_video
