@@ -72,8 +72,12 @@ People & Blogs dengan kredit deskripsi otomatis.
 
 ## Gaya anime khas Indonesia & kehalusan gerak (bawaan engine)
 
-- **Anime**: mata besar berkilau (iris cokelat + 2 highlight + bulu mata tebal), rambut
-  bergerigi, kedip alami tiap ±3,4 detik, ayunan kuncir mengikuti langkah (secondary motion).
+- **Anime**: mata besar berkilau (iris cokelat + 2 highlight + bulu mata tebal), wajah oval,
+  rambut bergerigi + kilau rambut, kedip alami tiap ±3,4 detik, ayunan kuncir mengikuti
+  langkah (secondary motion), kaki dua ruas (paha+betis+lutut menekuk), tangan lingkaran
+  di ujung lengan, alis sesuai emosi, hidung mini.
+- **Render native 1080x1920 @24fps** (frame JPG q92) — jangan turunkan ke 720p upscale;
+  latar kini ada bunga desa, kabut hutan, dan lampu kamar sebagai detail pendukung.
 - **Khas Indonesia** via field karakter: `rambut: "peci"` (Bimo), `"hijab"` (+ `hijab_warna`,
   Sari/Ibu), `"sanggul"` + `dress: true` (Nenek berkebaya), `motif: "batik"` (pola batik di
   baju/dress), `kulit`: ragam sawo matang/kuning langsat/cokelat, `mata`: warna iris.

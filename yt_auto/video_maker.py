@@ -85,7 +85,7 @@ def _karaoke_wrap(text: str, duration_s: float, per_line: int = 34) -> str:
 def _make_ass(scenes: list, timings: list, mode: str, out: Path) -> Path:
     play_res = "1080x1920" if mode == "shorts" else "1920x1080"
     font_size = 58 if mode == "shorts" else 44
-    margin_v = 150 if mode == "shorts" else 60
+    margin_v = 320 if mode == "shorts" else 60  # hindari UI bawah Shorts (±20% bawah layar)
     per_line = 32 if mode == "shorts" else 46
     header = f"""[Script Info]
 ScriptType: v4.00+

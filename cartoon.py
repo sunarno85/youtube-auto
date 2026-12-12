@@ -44,11 +44,36 @@ def _package_from_story(story: dict, final_mp4: Path) -> ScriptPackage:
 
 def main():
     ap = argparse.ArgumentParser(description="Film Kartun Cerita (animasi 2D orisinal)")
-    ap.add_argument("mode", choices=["demo", "buat"], help="demo = cerita bawaan; buat = dari file JSON")
+    ap.add_argument("mode", choices=["demo", "buat", "sheet"],
+                    help="demo = cerita bawaan 60 dtk; buat = dari file JSON; sheet = lembar karakter QA")
     ap.add_argument("story_file", nargs="?", help="File JSON cerita (untuk mode buat)")
     ap.add_argument("--upload", action="store_true", help="Upload ke YouTube (private dulu)")
     ap.add_argument("--publish-after", action="store_true", help="Publikasikan setelah upload")
     args = ap.parse_args()
+
+    if args.mode == "sheet":
+        from PIL import Image, ImageDraw
+
+        from yt_auto.cartoon import PRESETS, draw_character
+
+        cols = list(PRESETS)
+        exprs = ["normal", "senang", "sedih", "kaget"]
+        cell_w, cell_h = 360, 480
+        sheet = Image.new("RGB", (cell_w * len(cols), cell_h * len(exprs)), (240, 244, 248))
+        d = ImageDraw.Draw(sheet, "RGBA")
+        for r, expr in enumerate(exprs):
+            for c, name in enumerate(cols):
+                char = {**PRESETS.get(name.lower(), {}), "nama": name}
+                cx = c * cell_w + cell_w // 2
+                gy = r * cell_h + cell_h - 36
+                bg = (52, 120, 66) if r % 2 == 0 else (30, 41, 84)
+                d.rectangle([c*cell_w, r*cell_h, (c+1)*cell_w, (r+1)*cell_h], fill=bg)
+                draw_character(d, cx, gy, int(cell_w * 0.86), char, expr, "diam", False, t=1.0)
+        out = ROOT / "output" / "character_sheet.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        sheet.save(out)
+        print(f"[sheet] {out}")
+        return
 
     if args.mode == "demo":
         story = DEMO_STORY
