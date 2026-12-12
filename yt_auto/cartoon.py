@@ -206,35 +206,35 @@ def draw_character(d, cx, ground_y, s, char: dict, expr: str, aksi: str, speakin
     phase = t * 7.0
     bob = abs(math.sin(phase)) * s * 0.035 if walk else math.sin(t * 2.2) * s * 0.012
     gy = ground_y - bob
-    hip_y = gy - s * 0.34
+    hip_y = gy - s * 0.30
     shoulder_y = gy - s * 0.62
-    head_r = s * 0.24
+    head_r = s * 0.27  # kepala besar = makin chibi/imut
     head_cy = shoulder_y - head_r * 0.82
 
     swing = math.sin(phase) * s * 0.10 if walk else 0.0
-    leg_w = max(6, int(s * 0.055))
+    leg_w = max(7, int(s * 0.068))  # kaki lebih tembam
     # bayangan kontak di tanah (menempel, tidak ikut bob)
     d.ellipse([cx - s*0.20, ground_y - s*0.030, cx + s*0.20, ground_y + s*0.030], fill=(0, 0, 0, 70))
     # kaki dua ruas (paha + betis + lutut menekuk saat melangkah)
     for side, ph in ((-1, swing), (1, -swing)):
-        fx = cx + side * s * 0.09 + ph
-        kx = cx + side * s * 0.09 + ph * 0.55
+        fx = cx + side * s * 0.08 + ph
+        kx = cx + side * s * 0.08 + ph * 0.55
         ky = hip_y + (gy - hip_y) * 0.52 - (abs(ph) * 0.35 if walk else 0)
-        d.line([(cx + side*s*0.09, hip_y), (kx, ky)], fill=celana, width=leg_w)
+        d.line([(cx + side*s*0.08, hip_y), (kx, ky)], fill=celana, width=leg_w)
         d.line([(kx, ky), (fx, gy - s*0.04)], fill=celana, width=leg_w)
         d.ellipse([fx - s*0.06, gy - s*0.085, fx + s*0.085, gy - s*0.015], fill=(255, 255, 255),
                   outline=(71, 85, 105), width=max(2, int(s*0.008)))
     # badan: kemeja biasa atau dress/kebaya (Nenek)
     dress = bool(char.get("dress"))
     if dress:
-        d.polygon([(cx-s*0.17, shoulder_y+s*0.04), (cx+s*0.17, shoulder_y+s*0.04),
-                   (cx+s*0.24, gy-s*0.15), (cx-s*0.24, gy-s*0.15)], fill=baju + (255,))
+        d.polygon([(cx-s*0.155, shoulder_y+s*0.04), (cx+s*0.155, shoulder_y+s*0.04),
+                   (cx+s*0.22, gy-s*0.15), (cx-s*0.22, gy-s*0.15)], fill=baju + (255,))
         d.polygon([(cx-s*0.06, shoulder_y+s*0.04), (cx, shoulder_y+s*0.13), (cx+s*0.06, shoulder_y+s*0.04)],
                   fill=(255, 255, 255, 255))
         d.ellipse([cx-5, shoulder_y+s*0.10, cx+5, shoulder_y+s*0.10+11], fill=(250, 204, 21, 255))
     else:
-        _round_rect(d, [cx - s*0.17, shoulder_y, cx + s*0.17, hip_y + s*0.05], radius=int(s*0.07), fill=baju + (255,))
-        d.rectangle([cx - s*0.17, hip_y - s*0.02, cx + s*0.17, hip_y + s*0.05], fill=celana)
+        _round_rect(d, [cx - s*0.155, shoulder_y, cx + s*0.155, hip_y + s*0.05], radius=int(s*0.08), fill=baju + (255,))
+        d.rectangle([cx - s*0.155, hip_y - s*0.02, cx + s*0.155, hip_y + s*0.05], fill=celana)
     if char.get("motif") == "batik":
         light = tuple(int(c + (255-c)*0.45) for c in baju)
         darkc = tuple(int(c*0.55) for c in baju)
@@ -253,21 +253,21 @@ def draw_character(d, cx, ground_y, s, char: dict, expr: str, aksi: str, speakin
             yy += step
             row += 1
     # lengan + tangan (lingkaran kulit di ujung lengan)
-    arm_w = max(5, int(s * 0.05))
+    arm_w = max(6, int(s * 0.062))  # lengan tembam
     if aksi == "bicara":
         wave = math.sin(t * 8) * s * 0.05
-        hand_l = (cx - s*0.27, shoulder_y + s*0.24)
-        hand_r = (cx + s*0.30, shoulder_y - s*0.06 + wave)
-        d.line([(cx - s*0.16, shoulder_y + s*0.05), hand_l], fill=baju, width=arm_w)
-        d.line([(cx + s*0.16, shoulder_y + s*0.05), hand_r], fill=baju, width=arm_w)
+        hand_l = (cx - s*0.25, shoulder_y + s*0.24)
+        hand_r = (cx + s*0.27, shoulder_y - s*0.06 + wave)
+        d.line([(cx - s*0.145, shoulder_y + s*0.05), hand_l], fill=baju, width=arm_w)
+        d.line([(cx + s*0.145, shoulder_y + s*0.05), hand_r], fill=baju, width=arm_w)
     else:
         sw = swing * 0.7
-        hand_l = (cx - s*0.24 - sw, hip_y - s*0.02)
-        hand_r = (cx + s*0.24 + sw, hip_y - s*0.02)
-        d.line([(cx - s*0.16, shoulder_y + s*0.05), hand_l], fill=baju, width=arm_w)
-        d.line([(cx + s*0.16, shoulder_y + s*0.05), hand_r], fill=baju, width=arm_w)
+        hand_l = (cx - s*0.22 - sw, hip_y - s*0.02)
+        hand_r = (cx + s*0.22 + sw, hip_y - s*0.02)
+        d.line([(cx - s*0.145, shoulder_y + s*0.05), hand_l], fill=baju, width=arm_w)
+        d.line([(cx + s*0.145, shoulder_y + s*0.05), hand_r], fill=baju, width=arm_w)
     for hx, hy in (hand_l, hand_r):
-        hr = s * 0.048
+        hr = s * 0.062  # tangan/bantal mungil lebih besar
         d.ellipse([hx-hr, hy-hr, hx+hr, hy+hr], fill=skin + (255,), outline=dark, width=max(2, int(s*0.01)))
     # kepala + rambut gaya anime / penutup kepala khas Indonesia
     if expr in ("kaget", "sedih"):
@@ -311,12 +311,19 @@ def draw_character(d, cx, ground_y, s, char: dict, expr: str, aksi: str, speakin
         _fringe(spiky=False)
         swing = math.sin(t * 7 - 0.9) * s * 0.03 if walk else math.sin(t * 2) * s * 0.015
         d.ellipse([cx+head_r*0.78+swing, head_cy-head_r*0.55, cx+head_r*1.30+swing, head_cy+head_r*0.45], fill=hair_col + (255,))
-        d.ellipse([cx+head_r*0.80+swing, head_cy-head_r*0.62, cx+head_r*1.08+swing, head_cy-head_r*0.28], fill=(220, 38, 38, 255))
+        _bx, _by = cx+head_r*0.94+swing, head_cy-head_r*0.45
+        for _sgn in (-1, 1):
+            d.ellipse([_bx+_sgn*head_r*0.30-head_r*0.26, _by-head_r*0.13,
+                       _bx+_sgn*head_r*0.30+head_r*0.26, _by+head_r*0.13],
+                      fill=(220, 38, 38, 255), outline=(146, 18, 18, 255), width=max(2, int(s*0.010)))
+        d.ellipse([_bx-head_r*0.09, _by-head_r*0.09, _bx+head_r*0.09, _by+head_r*0.09], fill=(250, 204, 21, 255))
     elif rambut == "sanggul":
         d.pieslice([cx-head_r, head_cy-head_r, cx+head_r, head_cy+head_r*1.05], 180, 360, fill=hair_col + (255,))
         d.ellipse([cx-head_r*0.38, head_cy-head_r*1.5, cx+head_r*0.38, head_cy-head_r*0.75], fill=hair_col + (255,))
-    else:  # pendek spiky anime
+    else:  # pendek spiky anime + ahoge (sehelai rambut nakal)
         _fringe(spiky=True)
+        d.arc([cx-head_r*0.22, head_cy-head_r*1.42, cx+head_r*0.34, head_cy-head_r*0.80], 200, 340,
+              fill=hair_col + (255,), width=max(3, int(s*0.018)))
     # kilau rambut / lipatan hijab (cel-shading ringan)
     if rambut == "peci":
         d.arc([cx-head_r*0.62, head_cy-head_r*1.10, cx+head_r*0.30, head_cy-head_r*0.32], 200, 320,
@@ -344,13 +351,13 @@ def draw_character(d, cx, ground_y, s, char: dict, expr: str, aksi: str, speakin
         if blink:
             d.line([(exx-head_r*0.17, eye_y), (exx+head_r*0.17, eye_y)], fill=dark + (255,), width=max(3, int(s*0.016)))
             return
-        ew, eh = head_r*0.19, head_r*0.34
+        ew, eh = head_r*0.20, head_r*0.40
         d.ellipse([exx-ew, eye_y-eh, exx+ew, eye_y+eh*0.78], fill=(255, 255, 255, 255),
                   outline=dark + (255,), width=max(2, int(s*0.010)))
         d.ellipse([exx-ew*0.62, eye_y-eh*0.28, exx+ew*0.62, eye_y+eh*0.78], fill=iris_col + (255,))
         d.ellipse([exx-ew*0.30, eye_y+eh*0.06, exx+ew*0.30, eye_y+eh*0.56], fill=(15, 15, 15, 255))
-        d.ellipse([exx-ew*0.44, eye_y-eh*0.44, exx-ew*0.06, eye_y-eh*0.06], fill=(255, 255, 255, 255))
-        d.ellipse([exx+ew*0.16, eye_y+eh*0.28, exx+ew*0.36, eye_y+eh*0.48], fill=(255, 255, 255, 200))
+        d.ellipse([exx-ew*0.52, eye_y-eh*0.52, exx-ew*0.04, eye_y-eh*0.04], fill=(255, 255, 255, 255))
+        d.ellipse([exx+ew*0.14, eye_y+eh*0.30, exx+ew*0.38, eye_y+eh*0.52], fill=(255, 255, 255, 200))
         d.arc([exx-ew, eye_y-eh, exx+ew, eye_y+eh*0.78], 180, 360, fill=dark + (255,), width=max(4, int(s*0.020)))
 
     if expr == "senang":
@@ -361,10 +368,10 @@ def draw_character(d, cx, ground_y, s, char: dict, expr: str, aksi: str, speakin
             for ex in (-0.42, 0.42):
                 d.arc([cx+ex*head_r-head_r*0.22, eye_y-head_r*0.10, cx+ex*head_r+head_r*0.22, eye_y+head_r*0.14],
                       180, 360, fill=dark + (255,), width=max(4, int(s*0.018)))
-        d.arc([cx-head_r*0.42, head_cy+head_r*0.08, cx+head_r*0.42, head_cy+head_r*0.62], 20, 160,
+        d.arc([cx-head_r*0.32, head_cy+head_r*0.10, cx+head_r*0.32, head_cy+head_r*0.50], 20, 160,
               fill=dark + (255,), width=max(3, int(s*0.014)))
         for bx in (-0.62, 0.62):
-            d.ellipse([cx+bx*head_r-head_r*0.16, head_cy+head_r*0.28, cx+bx*head_r+head_r*0.16, head_cy+head_r*0.52],
+            d.ellipse([cx+bx*head_r-head_r*0.24, head_cy+head_r*0.26, cx+bx*head_r+head_r*0.24, head_cy+head_r*0.52],
                       fill=(251, 150, 150, 170))
     elif expr == "sedih":
         _anime_eye(-0.42)
@@ -387,14 +394,32 @@ def draw_character(d, cx, ground_y, s, char: dict, expr: str, aksi: str, speakin
         for ex in (-0.42, 0.42):
             d.arc([cx+ex*head_r-head_r*0.20, eye_y-head_r*0.54, cx+ex*head_r+head_r*0.20, eye_y-head_r*0.20],
                   200, 340, fill=dark + (255,), width=max(3, int(s*0.012)))
+    if char.get("kacamata") or str(char.get("nama", "")).lower() == "nenek":
+        for ex in (-0.42, 0.42):
+            gr = head_r * 0.30
+            d.ellipse([cx+ex*head_r-gr, eye_y-gr, cx+ex*head_r+gr, eye_y+gr],
+                      outline=(51, 41, 36, 255), width=max(3, int(s*0.014)))
+        d.line([(cx-head_r*0.12, eye_y-head_r*0.05), (cx+head_r*0.12, eye_y-head_r*0.05)],
+               fill=dark + (255,), width=max(3, int(s*0.014)))
+    if expr == "senang":
+        for dx, dy, ph in [(-1.3, -0.95, 0.0), (1.3, -0.6, 2.1), (1.15, 0.8, 4.0)]:
+            sx = cx + dx*head_r + math.sin(t*3 + ph) * 6
+            sy = head_cy + dy*head_r + math.cos(t*2.6 + ph) * 5
+            sr = head_r * (0.10 + 0.045 * math.sin(t*5 + ph))
+            pts = []
+            for k in range(8):
+                ang = k * math.pi / 4
+                rr = sr if k % 2 == 0 else sr * 0.38
+                pts.append((sx + math.cos(ang) * rr, sy + math.sin(ang) * rr))
+            d.polygon(pts, fill=(250, 204, 21, 225))
     d.line([(cx, eye_y+head_r*0.16), (cx+head_r*0.06, eye_y+head_r*0.27)], fill=dark + (255,), width=max(2, int(s*0.010)))
     if speaking:
         mouth_top = head_cy + head_r * 0.30
         open_h = head_r * (0.16 + 0.20 * abs(math.sin(t * 11)))
-        d.ellipse([cx-head_r*0.17, mouth_top, cx+head_r*0.17, mouth_top + open_h], fill=(140, 40, 40, 255))
-        d.ellipse([cx-head_r*0.10, mouth_top + open_h*0.55, cx+head_r*0.10, mouth_top + open_h], fill=(244, 114, 182, 255))
+        d.ellipse([cx-head_r*0.14, mouth_top, cx+head_r*0.14, mouth_top + open_h], fill=(140, 40, 40, 255))
+        d.ellipse([cx-head_r*0.08, mouth_top + open_h*0.55, cx+head_r*0.08, mouth_top + open_h], fill=(244, 114, 182, 255))
     elif expr == "normal":
-        d.arc([cx-head_r*0.30, head_cy+head_r*0.14, cx+head_r*0.30, head_cy+head_r*0.52], 30, 150,
+        d.arc([cx-head_r*0.24, head_cy+head_r*0.16, cx+head_r*0.24, head_cy+head_r*0.46], 30, 150,
               fill=dark + (255,), width=max(3, int(s*0.012)))
     return {"head_cy": head_cy, "shoulder_y": shoulder_y, "hip_y": hip_y, "gy": gy}
 

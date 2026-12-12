@@ -1,0 +1,208 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
+<style>html,body{margin:0;padding:0;background:#87bfe8}canvas{display:block}</style>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+const q = new URLSearchParams(location.search);
+const T = parseFloat(q.get('t') || '0');
+const DUR = parseFloat(q.get('dur') || '6');
+const W = parseInt(q.get('w') || '540'), H = parseInt(q.get('h') || '960');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+// langit gradien kanvas (biru atas -> terang di horizon)
+{
+  const c = document.createElement('canvas'); c.width = 4; c.height = 512;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0, '#4f9be0'); g.addColorStop(0.55, '#8ac2f0'); g.addColorStop(1, '#d8ecff');
+  x.fillStyle = g; x.fillRect(0, 0, 4, 512);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  scene.background = tex;
+}
+scene.fog = new THREE.Fog(0xa8c8ec, 9, 26);
+const camera = new THREE.PerspectiveCamera(38, W / H, 0.1, 100);
+
+scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x8a7a5a, 0.95));
+const sun = new THREE.DirectionalLight(0xffe3b3, 2.4);
+sun.position.set(3.5, 5, 4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -4; sun.shadow.camera.right = 4;
+sun.shadow.camera.top = 4; sun.shadow.camera.bottom = -4;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xbcd7ff, 0.5);
+fill.position.set(-3, 2, 3);
+scene.add(fill);
+
+const std = (c, r = 0.85, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: r, ...extra });
+function mesh(geo, mat, x = 0, y = 0, z = 0, parent = scene) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = true; m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+
+const ground = mesh(new THREE.CircleGeometry(14, 40), std(0x4caf62, 1), 0, 0, 0);
+ground.rotation.x = -Math.PI / 2; ground.castShadow = false;
+const path = mesh(new THREE.PlaneGeometry(9, 1.15), std(0xc49a68, 1), 0, 0.012, 0.55);
+path.rotation.x = -Math.PI / 2; path.castShadow = false;
+
+function house(x, z, wall, roof, s = 1) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+  mesh(new THREE.BoxGeometry(1.25*s, 0.9*s, 1.0*s), std(wall), 0, 0.45*s, 0, g);
+  const r = mesh(new THREE.ConeGeometry(1.02*s, 0.62*s, 4), std(roof), 0, 1.2*s, 0, g);
+  r.rotation.y = Math.PI / 4; r.scale.z = 0.82;
+  mesh(new THREE.BoxGeometry(0.26*s, 0.46*s, 0.04), std(0x784814), 0.22*s, 0.26*s, 0.51*s, g);
+  const win = mesh(new THREE.BoxGeometry(0.3*s, 0.3*s, 0.04),
+    std(0xffd76a, 0.4, { emissive: 0xffb52e, emissiveIntensity: 0.55 }), -0.32*s, 0.52*s, 0.51*s, g);
+  win.castShadow = false;
+  return g;
+}
+house(-2.5, -1.7, 0xf7ead0, 0xb03a30, 1.05);
+house(2.4, -2.0, 0xffdfbe, 0x3b82c8, 0.95);
+house(0.4, -3.1, 0xf3e3c8, 0x2e8b6e, 0.8);
+
+function tree(x, z, s, dark = false) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+  mesh(new THREE.CylinderGeometry(0.05*s, 0.08*s, 0.7*s, 8), std(0x6b4423), 0, 0.35*s, 0, g);
+  mesh(new THREE.SphereGeometry(0.42*s, 20, 14), std(dark ? 0x1e6b3a : 0x2f9e57), 0, 0.85*s, 0, g);
+  mesh(new THREE.SphereGeometry(0.30*s, 18, 12), std(dark ? 0x2c8a4d : 0x57c47c), 0.30*s, 0.70*s, 0.08*s, g);
+  mesh(new THREE.SphereGeometry(0.28*s, 18, 12), std(dark ? 0x256f42 : 0x46b46d), -0.30*s, 0.72*s, -0.05*s, g);
+}
+tree(-1.5, -1.2, 1.15); tree(1.6, -1.5, 1.3, true); tree(-3.4, -0.6, 0.9);
+
+let _seed = 7;
+const rnd = () => { _seed = (_seed * 16807) % 2147483647; return _seed / 2147483647; };
+for (let i = 0; i < 9; i++) {
+  mesh(new THREE.BoxGeometry(0.07, 0.34, 0.05), std(0x8a5a34), -2.2 + i * 0.55, 0.17, -0.55 + (i % 2) * 0.06);
+}
+const flowerCols = [0xf97316, 0xec4899, 0xfacc15];
+for (let i = 0; i < 26; i++) {
+  const fx = -3 + rnd() * 6, fz = -0.9 + rnd() * 2.6;
+  if (Math.abs(fz - 0.55) < 0.75) continue;
+  mesh(new THREE.SphereGeometry(0.045, 10, 8), std(flowerCols[i % 3], 0.6, { emissive: flowerCols[i % 3], emissiveIntensity: 0.25 }), fx, 0.07, fz);
+}
+
+function batikTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d');
+  x.fillStyle = '#c22f24'; x.fillRect(0, 0, 256, 256);
+  for (let ry = 0; ry < 8; ry++) for (let rx = 0; rx < 8; rx++) {
+    const ox = rx * 32 + (ry % 2 ? 16 : 0), oy = ry * 32;
+    x.strokeStyle = 'rgba(255,235,200,0.85)'; x.lineWidth = 3;
+    x.beginPath(); x.arc(ox + 16, oy + 16, 8, 0, Math.PI * 2); x.stroke();
+    x.fillStyle = 'rgba(255,190,90,0.9)';
+    x.beginPath(); x.arc(ox + 16, oy + 16, 3, 0, Math.PI * 2); x.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const skin = new THREE.MeshPhysicalMaterial({ color: 0xcda06e, roughness: 0.55, sheen: 0.4, sheenColor: 0xffd9b0 });
+const charG = new THREE.Group(); scene.add(charG);
+const bodyG = new THREE.Group(); charG.add(bodyG);
+function leg(side) {
+  const g = new THREE.Group(); g.position.set(side * 0.095, 0.60, 0); bodyG.add(g);
+  mesh(new THREE.CapsuleGeometry(0.062, 0.30, 6, 12), std(0x1e3a8a, 0.9), 0, -0.21, 0, g);
+  const shoe = mesh(new THREE.SphereGeometry(0.085, 14, 10), std(0xf8fafc, 0.5), 0, -0.47, 0.045, g);
+  shoe.scale.set(1, 0.55, 1.6);
+  return g;
+}
+const legL = leg(-1), legR = leg(1);
+const torso = mesh(new THREE.CapsuleGeometry(0.215, 0.26, 8, 18),
+  new THREE.MeshStandardMaterial({ map: batikTexture(), roughness: 0.8 }), 0, 0.84, 0, bodyG);
+torso.scale.set(1, 1, 0.84);
+function arm(side) {
+  const g = new THREE.Group(); g.position.set(side * 0.24, 1.00, 0); bodyG.add(g);
+  mesh(new THREE.CapsuleGeometry(0.055, 0.24, 6, 12), std(0xc22f24, 0.85), 0, -0.16, 0, g);
+  mesh(new THREE.SphereGeometry(0.062, 12, 10), skin, 0, -0.34, 0, g);
+  return g;
+}
+const armL = arm(-1), armR = arm(1);
+const headG = new THREE.Group(); headG.position.set(0, 1.32, 0); bodyG.add(headG);
+const head = mesh(new THREE.SphereGeometry(0.30, 28, 22), skin, 0, 0, 0, headG);
+head.scale.set(0.94, 1.05, 0.96);
+for (const sx of [-1, 1]) {
+  const ear = mesh(new THREE.SphereGeometry(0.075, 12, 10), skin, sx * 0.28, -0.01, 0, headG);
+  ear.scale.set(0.55, 1, 0.8);
+}
+const peci = mesh(new THREE.CylinderGeometry(0.235, 0.265, 0.17, 24), std(0x17181c, 0.35), 0, 0.235, 0, headG);
+peci.scale.set(1, 1, 0.94);
+const irisMat = std(0x5b3a1e, 0.25);
+for (const sx of [-1, 1]) {
+  const white = mesh(new THREE.SphereGeometry(0.052, 14, 12), std(0xffffff, 0.25), sx * 0.115, 0.015, 0.255, headG);
+  white.scale.set(1, 1.45, 0.55); white.castShadow = false;
+  const iris = mesh(new THREE.SphereGeometry(0.034, 12, 10), irisMat, sx * 0.115, 0.005, 0.285, headG);
+  iris.scale.set(1, 1.3, 0.5); iris.castShadow = false;
+  const hl = mesh(new THREE.SphereGeometry(0.013, 8, 6), std(0xffffff, 0.2, { emissive: 0xffffff, emissiveIntensity: 1.4 }),
+    sx * 0.115 - 0.012, 0.035, 0.30, headG);
+  hl.castShadow = false;
+  const brow = mesh(new THREE.TorusGeometry(0.045, 0.008, 8, 16, Math.PI), std(0x2b211c, 0.7), sx * 0.115, 0.115, 0.272, headG);
+  brow.castShadow = false;
+}
+const nose = mesh(new THREE.SphereGeometry(0.022, 8, 8), std(0xb98a5e, 0.6), 0, -0.045, 0.295, headG);
+nose.castShadow = false;
+const mouth = mesh(new THREE.TorusGeometry(0.055, 0.011, 8, 20, Math.PI), std(0x5b2d2d, 0.6), 0, -0.115, 0.272, headG);
+mouth.rotation.z = Math.PI; mouth.castShadow = false;
+for (const sx of [-1, 1]) {
+  const cheek = mesh(new THREE.SphereGeometry(0.05, 12, 8),
+    new THREE.MeshStandardMaterial({ color: 0xfb9a9a, roughness: 0.8, transparent: true, opacity: 0.65 }),
+    sx * 0.175, -0.075, 0.225, headG);
+  cheek.scale.set(1, 0.62, 0.4); cheek.castShadow = false;
+}
+const lampG = new THREE.Group(); lampG.position.set(0.30, 0.62, 0.10); bodyG.add(lampG);
+mesh(new THREE.BoxGeometry(0.11, 0.15, 0.11),
+  std(0xffd76a, 0.3, { emissive: 0xffb52e, emissiveIntensity: 1.6 }), 0, 0, 0, lampG);
+mesh(new THREE.BoxGeometry(0.06, 0.05, 0.06), std(0x475569, 0.5), 0, 0.10, 0, lampG);
+const lampLight = new THREE.PointLight(0xffc95e, 6, 3.2, 1.8);
+lampLight.position.set(0, 0.05, 0.15); lampG.add(lampLight);
+
+charG.rotation.y = Math.PI / 2 - 0.55;
+
+function smoothstep(x) { x = Math.min(Math.max(x, 0), 1); return x * x * (3 - 2 * x); }
+const WALK_END = 2.5, SPEECH_START = 2.6;
+function setTime(t) {
+  const tw = Math.min(t, WALK_END);
+  const phase = tw * Math.PI * 2 * 1.7;
+  const moving = t < WALK_END ? 1 : Math.exp(-(t - WALK_END) * 3);
+  legL.rotation.x = Math.sin(phase) * 0.55 * moving;
+  legR.rotation.x = Math.sin(phase + Math.PI) * 0.55 * moving;
+  if (t < SPEECH_START) {
+    armL.rotation.x = Math.sin(phase + Math.PI) * 0.42 * moving;
+    armR.rotation.x = Math.sin(phase) * 0.42 * moving - 0.5;
+  } else {
+    armL.rotation.x = -2.25 + Math.sin(t * 7) * 0.35; // lambaian tangan kiri menyapa kamera
+    armR.rotation.x = -0.45 + Math.sin(t * 2) * 0.05; // tangan kanan tetap memegang lampu
+  }
+  bodyG.position.y = Math.abs(Math.sin(phase)) * 0.045 * moving;
+  bodyG.rotation.z = Math.sin(phase) * 0.03 * moving;
+  headG.rotation.z = Math.sin(phase * 0.5) * 0.05 * moving;
+  headG.rotation.x = Math.sin(phase * 2) * 0.03 * moving;
+  const speaking = t >= SPEECH_START && t <= SPEECH_START + 3.0;
+  mouth.scale.set(1, speaking ? (1 + 0.55 * Math.abs(Math.sin(t * 11))) : 1, 1);
+  lampLight.intensity = 5.2 + Math.sin(t * 9) * 1.1;
+  const p = smoothstep(Math.min(t / WALK_END, 1));
+  const x = -1.15 + 1.5 * p;
+  charG.position.set(x, 0, 0.55 - Math.sin(p * Math.PI) * 0.30);
+  camera.position.set(x * 0.45, 1.35 - 0.08 * p, 5.2 - 0.6 * p);
+  camera.lookAt(x * 0.72, 0.90, 0);
+}
+setTime(T);
+renderer.render(scene, camera);
+document.title = 'READY';
+</script>
+</body></html>

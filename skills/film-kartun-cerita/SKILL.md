@@ -93,6 +93,29 @@ People & Blogs dengan kredit deskripsi otomatis.
 3. Upload **private** dulu → publish hanya bila frame lolos periksa.
 4. Judul ≤100 karakter (CLI otomatis menambah `#shorts` bila ≤65 detik).
 
+## Jalur 3D gaya Pixar-like (three.js, opsional)
+
+Bila diminta "seperti Pixar/Disney" (3D, bukan kartun 2D), pakai jalur ini — jujur
+di awal: hasil akhir Pixar asli butuh rig wajah, pencahayaan filmik penuh, dan
+render farm GPU berjam-jam per adegan; yang bisa dicapai di PC biasa adalah
+**3D stylized yang sangat mirip rasanya** untuk Shorts-length:
+
+```powershell
+py render3d.py --upload --publish-after   # scene: skills/pixar3d/scene.html
+```
+
+- Scene three.js orisinal (primitif capsule/sphere): kepala besar, peci glossy, kain
+  batik tekstur kanvas, mata berkilau, bayangan lembut (PCFSoft), tone mapping ACES,
+  fog untuk kedalaman, lampu titik emissive. Animasi deterministik dari parameter
+  `?t=` (jalan 0–2,5 dtk → berhenti → lambaian + mulut flap saat bicara 2,6 dtk+).
+- Render frame-per-frame via Chrome headless **SwiftShader** (tanpa GPU pun jalan,
+  ±1–2 dtk/frame pada 720×1280; screenshot ditulis async — tunggu file-nya muncul).
+  three.js diunduh sekali ke `assets/pixar3d/` (ter-gitignore, bersama profil Chrome).
+- Blender adalah jalur alternatif yang sah, tetapi di mesin tanpa GPU (hanya basic
+  display adapter) Eevee/Cycles tidak praktis — jangan janjikan render Blender
+  cepat di mesin seperti ini. Jangan meniru karakter/gaya spesifik film berhak cipta;
+  "gaya 3D modern" yang generik + karakter orisinal selalu aman.
+
 ## Batasan jujur engine ini
 
 - Animasi 2D sederhana (bone-less): tidak ada gerakan jari/wajah halus atau bibir sinkron
