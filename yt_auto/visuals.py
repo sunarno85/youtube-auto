@@ -505,7 +505,8 @@ def make_background(width: int, height: int, seed: str, keyword: str, out_path: 
         try:
             from .stock import photo_for_theme
 
-            photo_path, meta = photo_for_theme(theme, color_name)
+            variant = int(hashlib.md5(seed.encode("utf-8")).hexdigest(), 16) % 4
+            photo_path, meta = photo_for_theme(theme, color_name, variant)
         except Exception as exc:
             print(f"[stock] gagal mengambil foto tema {theme}: {exc}")
             photo_path, meta = None, None

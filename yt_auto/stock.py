@@ -91,12 +91,12 @@ def _valid_image(data: bytes) -> bool:
         return False
 
 
-def fetch_photo(query: str) -> tuple[Path, dict] | tuple[None, None]:
-    """Cari 1 foto untuk kueri. Mengembalikan (path_cache, metadata) atau (None, None)."""
+def fetch_photo(query: str, variant: int = 0) -> tuple[Path, dict] | tuple[None, None]:
+    """Cari 1 foto untuk kueri. variant memilih kandidat berbeda (anti repetisi antar-video)."""
     if not query.strip():
         return None, None
     CACHE.mkdir(parents=True, exist_ok=True)
-    img_path, meta_path = _cache_paths(query)
+    img_path, meta_path = _cache_paths(f"{query}#{variant}" if variant else query)
     if img_path.exists() and meta_path.exists():
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -120,6 +120,9 @@ def fetch_photo(query: str) -> tuple[Path, dict] | tuple[None, None]:
                 last_exc = exc2
                 continue
         results = sorted(results, key=lambda it: int(it.get("width") or 0), reverse=True)
+        if results and variant:
+            rot = variant % len(results)
+            results = results[rot:] + results[:rot]
         for item in results:
             url = item.get("url")
             if not url:
@@ -253,14 +256,14 @@ def _search_commons_videos(query: str) -> list:
     return out
 
 
-def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024) -> tuple[Path, dict] | tuple[None, None]:
+def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024, variant: int = 0) -> tuple[Path, dict] | tuple[None, None]:
     """Cari 1 klip video bebas lisensi untuk kueri. (path_cache, metadata) atau (None, None)."""
     import requests
 
     if not query.strip():
         return None, None
     CACHE.mkdir(parents=True, exist_ok=True)
-    vid_path, meta_path = _video_cache_paths(query)
+    vid_path, meta_path = _video_cache_paths(f"{query}#{variant}" if variant else query)
     if vid_path.exists() and meta_path.exists() and vid_path.stat().st_size > 100_000:
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -280,6 +283,9 @@ def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024) -> tuple[Path, di
         except Exception as exc:
             print(f"[stock-video] pencarian commons {query!r} gagal ({exc.__class__.__name__})")
             time.sleep(2)
+    if results and variant:
+        rot = variant % len(results)
+        results = results[rot:] + results[:rot]
     if True:  # Commons: tanpa filter lisensi di server, saring di sini (hindari ShareAlike)
         for item in results[:4]:
             if time.time() > deadline:
@@ -347,17 +353,17 @@ def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024) -> tuple[Path, di
     return None, None
 
 
-def video_for_theme(theme: str | None, color_name: str | None) -> tuple[Path, dict] | tuple[None, None]:
+def video_for_theme(theme: str | None, color_name: str | None, variant: int = 0) -> tuple[Path, dict] | tuple[None, None]:
     """Pilih klip video berdasarkan tema terdeteksi (anggaran waktu maks ~100 dtk/tema)."""
     import time as _time
 
     deadline = _time.time() + 100
     if theme == "color" and color_name:
-        return fetch_video(f"{_COLOR_EN.get(color_name, color_name)} abstract background")
+        return fetch_video(f"{_COLOR_EN.get(color_name, color_name)} abstract background", variant=variant)
     for q in THEME_VIDEO_QUERIES.get(theme or "", []):
         if _time.time() > deadline:
             break
-        path, meta = fetch_video(q)
+        path, meta = fetch_video(q, variant=variant)
         if path:
             return path, meta
     return None, None
@@ -368,13 +374,13 @@ _COLOR_EN = {"biru": "blue", "merah": "red", "kuning": "yellow", "hijau": "green
              "pink": "pink"}
 
 
-def photo_for_theme(theme: str | None, color_name: str | None) -> tuple[Path, dict] | tuple[None, None]:
+def photo_for_theme(theme: str | None, color_name: str | None, variant: int = 0) -> tuple[Path, dict] | tuple[None, None]:
     """Pilih foto berdasarkan tema terdeteksi."""
     if theme == "color" and color_name:
-        return fetch_photo(f"{_COLOR_EN.get(color_name, color_name)} color background")
+        return fetch_photo(f"{_COLOR_EN.get(color_name, color_name)} color background", variant)
     queries = THEME_QUERIES.get(theme or "", [])
     for q in queries:
-        path, meta = fetch_photo(q)
+        path, meta = fetch_photo(q, variant)
         if path:
             return path, meta
     return None, None

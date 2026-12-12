@@ -8,6 +8,7 @@ import json
 import re
 import shutil
 import subprocess
+import uuid
 from pathlib import Path
 
 from .config import ROOT
@@ -122,7 +123,7 @@ def _video_info(path: Path) -> tuple[float, int, int]:
         return 0.0, 0, 0
 
 
-def _try_stock_video(sentence: str, topic: str, niche: str = ""):
+def _try_stock_video(sentence: str, topic: str, niche: str = "", variant: int = 0):
     """Footage video stok asli sesuai tema kalimat (fallback None -> foto/ikon)."""
     theme, color = _detect_theme(sentence)
     if theme is None:
@@ -137,7 +138,7 @@ def _try_stock_video(sentence: str, topic: str, niche: str = ""):
     try:
         from .stock import video_for_theme
 
-        path, meta = video_for_theme(theme, color)
+        path, meta = video_for_theme(theme, color, variant)
     except Exception as exc:
         print(f"[stock-video] gagal tema {theme}: {exc}")
         return None
@@ -164,6 +165,7 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
                            "(Windows: winget install Gyan.FFmpeg)")
     width, height = CANVAS[pkg.mode]
     USED_CREDITS.clear()
+    salt = uuid.uuid4().hex[:6]  # pola visual berbeda tiap render (anti repetitif)
     work = out_dir / "_work"
     work.mkdir(parents=True, exist_ok=True)
 
@@ -181,7 +183,7 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
         label = f"{tag_map.get(pkg.niche, 'VIDEO')} {i + 1}"
         clip = work / f"clip_{i:03d}.mp4"
 
-        stock_vid = _try_stock_video(sentence, pkg.topic, pkg.niche)
+        stock_vid = _try_stock_video(sentence, pkg.topic, pkg.niche, (int(salt, 16) + i) % 4)
         if stock_vid:
             # Footage video asli/animasi bergerak sesuai materi kalimat ini
             vpath, meta, (vdur, vw, vh) = stock_vid
@@ -209,7 +211,7 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
                 f"adegan {i+1}/{len(pkg.scenes)} (video stok)",
             )
         else:
-            bg = make_background(width, height, f"{pkg.topic}-{i}", kw, work / f"bg_{i:03d}.jpg",
+            bg = make_background(width, height, f"{pkg.topic}-{i}-{salt}", kw, work / f"bg_{i:03d}.jpg",
                                  label=label, scene_text=sentence,
                                  prefer_icon=(pkg.niche == "islami"))
             total_frames = max(int(dur * 30), 1)

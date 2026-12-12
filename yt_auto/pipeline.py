@@ -26,6 +26,8 @@ def _record_history(pkg, video_id=None) -> None:
     hist = _load_history()
     hist.append({"ts": datetime.now().isoformat(timespec="seconds"),
                  "niche": pkg.niche, "topic": pkg.topic, "title": pkg.title,
+                 "hook": pkg.scenes[0] if pkg.scenes else "",
+                 "closing": pkg.scenes[-1] if pkg.scenes else "",
                  "video_id": video_id})
     OUTPUT.mkdir(parents=True, exist_ok=True)
     HISTORY_FILE.write_text(json.dumps(hist[-200:], indent=2, ensure_ascii=False), encoding="utf-8")
@@ -59,8 +61,12 @@ def run_one(niche=None, mode=None, topic=None, voice=None, privacy=None,
     out_dir = OUTPUT / f"{niche}_{mode}_{stamp}"
 
     log(f"[1/4] Membuat skrip niche={niche} mode={mode} topik={topic or '(acak)'}")
-    recent_topics = {h.get("topic") for h in _load_history()[-30:]} if not topic else None
-    pkg = generate_script(niche, mode, topic, cfg, avoid_topics=recent_topics)
+    recent = _load_history()[-30:]
+    recent_topics = {h.get("topic") for h in recent} if not topic else None
+    pkg = generate_script(niche, mode, topic, cfg, avoid_topics=recent_topics,
+                          recent_titles=[h.get("title", "") for h in recent],
+                          recent_hooks=[h.get("hook", "") for h in recent],
+                          recent_closings=[h.get("closing", "") for h in recent])
     (out_dir).mkdir(parents=True, exist_ok=True)
     (out_dir / "script.json").write_text(
         json.dumps(pkg.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")

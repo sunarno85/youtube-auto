@@ -31,35 +31,89 @@ def _cap(s: str) -> str:
     return s[0].upper() + s[1:] if s else s
 
 
-def _title_from_topic(topic: str, niche: str) -> str:
-    templates = {
-        "fakta_unik": [
-            "Fakta Mengejutkan: {T}",
-            "Kamu Baru Tahu Ini! {T}",
-            "99% Orang Belum Tahu: {T}",
-            "Sains Membuktikan: {T}",
-        ],
-        "motivasi": [
-            "Kisah Nyata yang Mengubah Hidup: {T}",
-            "Jangan Menyerah Sebelum Dengar Ini",
-            "Dia Berhasil dari Nol: {T}",
-            "Motivasi Pagi Ini untuk Kamu yang Sedang Berjuang",
-        ],
-        "islami": [
-            "Kisah Penuh Hikmah: {T}",
-            "Pelajaran Hidup dari {T}",
-            "Masya Allah, Ini yang Terjadi pada {T}",
-            "Renungan Hati: {T}",
-        ],
-        "self_improvement": [
-            "1 Kebiasaan Kecil, Perubahan Besar: {T}",
-            "Mulai Hari Ini: {T}",
-            "Cara Praktis yang Benar-Benar Berhasil: {T}",
-            "Versi Terbaik Dirimu Dimulai dari {T}",
-        ],
-    }
-    t = random.choice(templates.get(niche, templates["fakta_unik"]))
-    return t.format(T=_cap(topic))[:100]
+_TITLE_TEMPLATES = {
+    "fakta_unik": [
+        "Fakta Mengejutkan: {T}",
+        "Kamu Baru Tahu Ini! {T}",
+        "99% Orang Belum Tahu: {T}",
+        "Sains Membuktikan: {T}",
+        "Mitos atau Fakta? {T}",
+        "Kenapa Bisa Begini? {T}",
+        "Fakta Unik Hari Ini: {T}",
+        "Ternyata... {T}",
+        "Hal yang Jarang Diketahui: {T}",
+        "{T} — Kamu Pasti Kaget",
+    ],
+    "motivasi": [
+        "Kisah Nyata yang Mengubah Hidup: {T}",
+        "Jangan Menyerah Sebelum Dengar Ini: {T}",
+        "Dia Berhasil dari Nol: {T}",
+        "Motivasi Pagi Ini: {T}",
+        "Dari Nol Sampai Berhasil: {T}",
+        "Pernah Diremehkan, Kini Bersinar: {T}",
+        "Kisah {T} yang Menginspirasi",
+        "Bukti Nyata: {T}",
+        "Kalau Dia Bisa, Kamu Juga Bisa: {T}",
+        "Perjalanan {T}",
+    ],
+    "islami": [
+        "Kisah Penuh Hikmah: {T}",
+        "Pelajaran Hidup dari {T}",
+        "Masya Allah, Ini yang Terjadi pada {T}",
+        "Renungan Hati: {T}",
+        "Hikmah {T} yang Menenangkan",
+        "Kisah {T} dan Pelajaran untuk Kita",
+        "Ada Hikmah Besar di Balik {T}",
+        "Cerita {T} yang Menggetarkan Hati",
+        "Simak {T} Sampai Selesai",
+        "Renungan: {T}",
+    ],
+    "self_improvement": [
+        "1 Kebiasaan Kecil, Perubahan Besar: {T}",
+        "Mulai Hari Ini: {T}",
+        "Cara Praktis yang Benar-Benar Berhasil: {T}",
+        "Versi Terbaik Dirimu Dimulai dari {T}",
+        "Kebiasaan Kecil, Hasil Besar: {T}",
+        "Berhenti Menunda, Mulai dari {T}",
+        "Cara Simpel {T} yang Benar-Benar Berjalan",
+        "Tips Praktis: {T}",
+        "Ubah Hidupmu dengan {T}",
+        "Rahasia Konsisten: {T}",
+    ],
+}
+
+
+def _title_key(template: str) -> str:
+    pre = template.split("{T}")[0].strip()
+    return pre.lower() if pre else "__suffix__"
+
+
+def _recent_title_keys(recent_titles, templates, topic: str) -> set:
+    keys = set()
+    for title in recent_titles or []:
+        low = title.lower()
+        for tpl in templates:
+            pre = tpl.split("{T}")[0].strip()
+            if pre and low.startswith(pre.lower()):
+                keys.add(_title_key(tpl))
+            elif not pre and low.startswith(topic.lower()[:20]):
+                keys.add("__suffix__")
+    return keys
+
+
+def _cut100(s: str) -> str:
+    s = (s or "").strip()
+    if len(s) <= 100:
+        return s
+    return s[:100].rsplit(" ", 1)[0].rstrip(" :,-")
+
+
+def _title_from_topic(topic: str, niche: str, recent_titles=None) -> str:
+    templates = _TITLE_TEMPLATES.get(niche, _TITLE_TEMPLATES["fakta_unik"])
+    avoid = _recent_title_keys(recent_titles, templates, topic)
+    pool = [t for t in templates if _title_key(t) not in avoid] or templates
+    t = random.choice(pool)
+    return _cut100(t.format(T=_cap(topic)))
 
 
 def _thumbnail_text(topic: str) -> str:
@@ -79,17 +133,28 @@ def _fit_shorts_title(title: str) -> str:
     return (cut + " #shorts")[:100]
 
 
+def _first_key(s: str) -> str:
+    return re.sub(r"[^a-z0-9 ]", "", (s or "").lower()).strip()[:25]
+
+
 def template_script(niche: str, mode: str, topic: str | None = None,
-                    avoid_topics: set[str] | None = None) -> ScriptPackage:
+                    avoid_topics: set[str] | None = None,
+                    recent_titles=None, recent_hooks=None, recent_closings=None) -> ScriptPackage:
     data = NICHES[niche]
     if not topic:
         pool = [t for t in data["topics"] if t not in (avoid_topics or set())] or data["topics"]
         topic = random.choice(pool)
-    # Hook wajib menyebut topik agar visual adegan pertama relevan dengan materi
+    # Hook wajib menyebut topik agar visual adegan pertama relevan dengan materi,
+    # dan hindari pembuka/penutup yang sama dengan video-video terakhir (anti repetitif)
     hooks_pool = [h for h in data["hooks"] if "{topic" in h] or data["hooks"]
-    hook = random.choice(hooks_pool).format(topic=topic, topic_cap=_cap(topic))
+    rendered_hooks = [h.format(topic=topic, topic_cap=_cap(topic)) for h in hooks_pool]
+    recent_hk = {_first_key(h) for h in (recent_hooks or [])}
+    fresh_hooks = [h for h in rendered_hooks if _first_key(h) not in recent_hk] or rendered_hooks
+    hook = random.choice(fresh_hooks)
     middles = random.sample(data["middles"], k=min(3, len(data["middles"])))
-    closing = random.choice(data["closings"])
+    recent_cl = {_first_key(c) for c in (recent_closings or [])}
+    fresh_closings = [c for c in data["closings"] if _first_key(c) not in recent_cl] or data["closings"]
+    closing = random.choice(fresh_closings)
 
     if mode == "shorts":
         scenes = [hook, middles[0], middles[1] if len(middles) > 1 else middles[0], closing]
@@ -102,7 +167,7 @@ def template_script(niche: str, mode: str, topic: str | None = None,
             closing,
         ]
 
-    title = _title_from_topic(topic, niche)
+    title = _title_from_topic(topic, niche, recent_titles=recent_titles)
     if mode == "shorts":
         title = _fit_shorts_title(title)
 
@@ -187,7 +252,7 @@ def _ai_script(niche: str, mode: str, topic: str | None, cfg: dict) -> ScriptPac
     scenes = [str(s).strip() for s in payload.get("scenes", []) if str(s).strip()]
     if len(scenes) < 3:
         return None
-    title = str(payload.get("title", ""))[:100]
+    title = _cut100(str(payload.get("title", "")))
     if mode == "shorts" and "#shorts" not in title.lower():
         title = _fit_shorts_title(title)
     return ScriptPackage(
@@ -203,9 +268,12 @@ def _ai_script(niche: str, mode: str, topic: str | None, cfg: dict) -> ScriptPac
 
 
 def generate_script(niche: str, mode: str, topic: str | None = None, cfg: dict | None = None,
-                    avoid_topics: set[str] | None = None) -> ScriptPackage:
+                    avoid_topics: set[str] | None = None,
+                    recent_titles=None, recent_hooks=None, recent_closings=None) -> ScriptPackage:
     if niche not in NICHES:
         raise ValueError(f"Niche tidak dikenal: {niche}. Pilihan: {', '.join(NICHES)}")
     cfg = cfg or {}
     pkg = _ai_script(niche, mode, topic, cfg)
-    return pkg or template_script(niche, mode, topic, avoid_topics=avoid_topics)
+    return pkg or template_script(niche, mode, topic, avoid_topics=avoid_topics,
+                                   recent_titles=recent_titles, recent_hooks=recent_hooks,
+                                   recent_closings=recent_closings)
