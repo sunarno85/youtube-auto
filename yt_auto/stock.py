@@ -36,11 +36,11 @@ THEME_QUERIES = {
     "run": ["athlete running race", "runner sunrise sport"],
     "wind": ["wind blowing leaves", "fresh air nature breeze"],
     "palette": ["colorful paint colors", "rainbow colors abstract"],
-    "mosque": ["mosque architecture", "islamic mosque sunset"],
+    "mosque": ["mosque architecture", "islamic mosque sunset", "mosque dome minaret"],
     "pray": ["person praying hands", "muslim praying mosque"],
     "dates": ["dates fruit food", "ramadan dates food"],
-    "giraffe": ["giraffe neck savanna", "giraffe portrait wildlife"],
-    "cells": ["cells microscope biology", "human cells science"],
+    "giraffe": ["giraffe neck savanna", "giraffe portrait wildlife", "giraffe head portrait", "giraffe herd africa"],
+    "cells": ["cells microscope biology", "human cells science", "blood cells microscope", "plant cells microscope"],
     "bones": ["skeleton bones anatomy", "human skeleton"],
     "flowers": ["colorful flowers garden", "wildflowers meadow"],
 }
@@ -57,7 +57,7 @@ def _search(query: str, license_filter: str) -> list:
     r = requests.get(
         API,
         params={"q": query, "license": license_filter, "filter_dead": "false",
-                "page_size": 6, "fields": "id,title,url,license,license_version,creator,width,height,foreign_landing_url"},
+                "page_size": 20, "fields": "id,title,url,license,license_version,creator,width,height,foreign_landing_url"},
         timeout=20,
     )
     r.raise_for_status()
@@ -100,6 +100,87 @@ def _valid_image(data: bytes) -> bool:
         return False
 
 
+USED_FILE = CACHE / "used-assets.json"
+_used_assets: set[str] | None = None
+
+
+def _keys_of(meta: dict) -> list[str]:
+    """Kunci identitas aset (URL langsung, URL sumber, judul) untuk registre anti-ulang."""
+    out = []
+    for f in ("image_url", "source_url"):
+        v = (meta.get(f) or "").strip().lower()
+        if v:
+            out.append(v)
+    t = (meta.get("title") or "").strip().lower()
+    if t:
+        out.append("judul:" + t)
+    return out
+
+
+def _load_used() -> set[str]:
+    """Registre aset yang sudah pernah dipakai video manapun.
+
+    Pertama kali dibuat: seed dari assets_used.json semua render lama + metadata cache,
+    supaya aset yang sudah terbit tidak pernah dipakai ulang di video berikutnya.
+    """
+    global _used_assets
+    if _used_assets is not None:
+        return _used_assets
+    _used_assets = set()
+    if USED_FILE.exists():
+        try:
+            _used_assets = {str(x) for x in json.loads(USED_FILE.read_text(encoding="utf-8"))}
+        except Exception:
+            pass
+    else:
+        try:
+            for f in (ROOT / "output").glob("*/assets_used.json"):
+                for line in json.loads(f.read_text(encoding="utf-8")):
+                    parts = line.rsplit(" — ", 1)
+                    if len(parts) == 2 and parts[1].strip():
+                        _used_assets.add(parts[1].strip().lower())
+                    judul = parts[0].split(" oleh ")[0].strip().lower()
+                    if judul:
+                        _used_assets.add("judul:" + judul)
+        except Exception:
+            pass
+        try:
+            for f in CACHE.glob("*.json"):
+                if f.name == USED_FILE.name:
+                    continue
+                try:
+                    m = json.loads(f.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+                _used_assets.update(_keys_of(m))
+        except Exception:
+            pass
+        _save_used()
+        print(f"[stock] registre aset-terpakai dibuat: {len(_used_assets)} kunci")
+    return _used_assets
+
+
+def _save_used() -> None:
+    try:
+        CACHE.mkdir(parents=True, exist_ok=True)
+        USED_FILE.write_text(json.dumps(sorted(_used_assets or []), indent=1), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _is_used(meta: dict) -> bool:
+    used = _load_used()
+    return any(k in used for k in _keys_of(meta))
+
+
+def _mark_used(meta: dict) -> None:
+    used = _load_used()
+    baru = [k for k in _keys_of(meta) if k not in used]
+    if baru:
+        used.update(baru)
+        _save_used()  # langsung simpan: adegan/video berikutnya tidak boleh memakai aset yang sama
+
+
 def fetch_photo(query: str, variant: int = 0) -> tuple[Path, dict] | tuple[None, None]:
     """Cari 1 foto untuk kueri. variant memilih kandidat berbeda (anti repetisi antar-video)."""
     if not query.strip():
@@ -110,7 +191,8 @@ def fetch_photo(query: str, variant: int = 0) -> tuple[Path, dict] | tuple[None,
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
             _t = (meta.get("title") or "").lower()
-            if _title_relevant(meta.get("title", ""), query) and "clipart" not in _t and "transparent" not in _t:
+            if (_title_relevant(meta.get("title", ""), query) and "clipart" not in _t
+                    and "transparent" not in _t and not _is_used(meta)):
                 return img_path, meta
             img_path.unlink(missing_ok=True)  # cache lama tidak relevan -> buang
             meta_path.unlink(missing_ok=True)
@@ -144,6 +226,9 @@ def fetch_photo(query: str, variant: int = 0) -> tuple[Path, dict] | tuple[None,
                 continue
             if any(w in (item.get("title") or "").lower() for w in ("clipart", "transparent")):
                 continue  # grafis transparan ber-checkerboard, bukan foto realistis
+            if _is_used({"image_url": url, "source_url": item.get("foreign_landing_url") or "",
+                         "title": item.get("title") or ""}):
+                continue  # sudah dipakai video lain -> cari aset segar dari sumber lain
             for attempt in range(4):
                 try:
                     data = _download(url)
@@ -165,6 +250,7 @@ def fetch_photo(query: str, variant: int = 0) -> tuple[Path, dict] | tuple[None,
                 "image_url": url,
             }
             meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+            _mark_used(meta)
             print(f"[stock] {query!r} -> {meta['title'][:50]!r} ({meta['license']}) oleh {meta['creator']}")
             return img_path, meta
     print(f"[stock] tidak ada foto cocok untuk {query!r} ({last_exc})")
@@ -175,7 +261,7 @@ VIDEO_API = "https://api.openverse.org/v1/videos/"
 
 # Kueri video per tema (gerak asli, bukan foto diam)
 THEME_VIDEO_QUERIES = {
-    "brain": ["brain neurons visualization", "human brain"],
+    "brain": ["brain neurons visualization", "human brain", "brain scan neurology"],
     "bolt": ["lightning storm electricity", "light bulb glowing"],
     "heart": ["heart beating", "red heart love"],
     "eye": ["eye close up macro", "human eye"],
@@ -193,11 +279,11 @@ THEME_VIDEO_QUERIES = {
     "run": ["athlete running race", "runner training sport"],
     "wind": ["wind blowing grass leaves", "breeze nature"],
     "palette": ["colorful paint abstract", "rainbow colors flowing"],
-    "mosque": ["mosque prayer", "islamic mosque architecture"],
+    "mosque": ["mosque prayer", "islamic mosque architecture", "mosque aerial view"],
     "pray": ["person praying", "hands praying"],
     "dates": ["dates fruit", "ramadan food"],
-    "giraffe": ["giraffe savanna wildlife", "giraffe eating leaves"],
-    "cells": ["cells microscope", "bacteria cells animation"],
+    "giraffe": ["giraffe savanna wildlife", "giraffe eating leaves", "giraffe walking savanna"],
+    "cells": ["cells microscope", "bacteria cells animation", "cells dividing timelapse"],
     "bones": ["skeleton anatomy", "human bones xray"],
     "flowers": ["flowers blooming garden", "wildflowers meadow wind"],
 }
@@ -235,7 +321,7 @@ def _search_commons_videos(query: str) -> list:
         params={
             "action": "query", "format": "json", "formatversion": "2",
             "generator": "search", "gsrsearch": f"{query} filetype:video",
-            "gsrnamespace": 6, "gsrlimit": 8,
+            "gsrnamespace": 6, "gsrlimit": 20,
             "prop": "imageinfo|videoinfo",
             "iiprop": "url|size|mime|extmetadata|duration",
             "viprop": "url|size|mime|duration|derivatives",
@@ -283,7 +369,7 @@ def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024, variant: int = 0)
     if vid_path.exists() and meta_path.exists() and vid_path.stat().st_size > 100_000:
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            if _title_relevant(meta.get("title", ""), query):
+            if _title_relevant(meta.get("title", ""), query) and not _is_used(meta):
                 return vid_path, meta
             vid_path.unlink(missing_ok=True)  # cache lama tidak relevan -> buang
             meta_path.unlink(missing_ok=True)
@@ -303,7 +389,7 @@ def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024, variant: int = 0)
         rot = variant % len(results)
         results = results[rot:] + results[:rot]
     if True:  # Commons: tanpa filter lisensi di server, saring di sini (hindari ShareAlike)
-        for item in results[:4]:
+        for item in results[:10]:
             if time.time() > deadline:
                 break
             lic_n = (item.get("license") or "").lower().replace(" ", "").replace("-", "")
@@ -314,6 +400,9 @@ def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024, variant: int = 0)
                 continue
             if not _title_relevant(item.get("title") or "", query):
                 continue
+            if _is_used({"title": item.get("title") or "",
+                         "source_url": item.get("source_url") or ""}):
+                continue  # klip ini sudah dipakai video lain -> lanjut ke klip segar berikutnya
             files = [f for f in (item.get("files") or []) if f.get("url")]
             files.sort(key=lambda f: (0 if str(f.get("url", "")).lower().endswith(".mp4") else 1,
                                       0 if int(f.get("height") or 0) >= 360 else 1,
@@ -363,6 +452,7 @@ def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024, variant: int = 0)
                     "height": f.get("height") or item.get("height"),
                 }
                 meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+                _mark_used(meta)
                 print(f"[stock-video] {query!r} -> {meta['title'][:50]!r} ({meta['license']}) {meta['duration']}s")
                 return vid_path, meta
     print(f"[stock-video] tidak ada klip cocok untuk {query!r}")
