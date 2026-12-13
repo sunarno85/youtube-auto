@@ -137,6 +137,22 @@ def _first_key(s: str) -> str:
     return re.sub(r"[^a-z0-9 ]", "", (s or "").lower()).strip()[:25]
 
 
+_ELABORATIONS = [
+    "Bayangkan bagaimana rasanya mempraktikkan hal ini dalam keseharianmu sendiri.",
+    "Hal kecil yang dilakukan berulang-ulang lama-lama memberi hasil yang berbeda.",
+    "Tidak perlu terburu-buru; yang terpenting arahnya jelas dan langkahnya konsisten.",
+    "Banyak orang meremehkan prosesnya di awal, padahal di situlah perubahan terjadi.",
+    "Kalau hari ini belum terasa hasilnya, bukan berarti usahamu sia-sia.",
+]
+
+_DISCLAIMERS = {
+    "fakta_unik": "Catatan: ringkasan edukasi umum dari berbagai sumber terpercaya, bukan nasihat medis atau profesional khusus.",
+    "motivasi": "Catatan: kisah inspiratif untuk motivasi; detail setiap kisah dapat berbeda menurut versi yang beredar.",
+    "islami": "Catatan: renungan keagamaan umum; untuk kepastian dalil, rujuk Al-Qur'an, hadis sahih, dan ustadz setempat.",
+    "self_improvement": "Catatan: tips edukasi umum; sesuaikan dengan kondisi pribadi dan konsultasikan ke profesional bila diperlukan.",
+}
+
+
 def template_script(niche: str, mode: str, topic: str | None = None,
                     avoid_topics: set[str] | None = None,
                     recent_titles=None, recent_hooks=None, recent_closings=None) -> ScriptPackage:
@@ -151,18 +167,48 @@ def template_script(niche: str, mode: str, topic: str | None = None,
     recent_hk = {_first_key(h) for h in (recent_hooks or [])}
     fresh_hooks = [h for h in rendered_hooks if _first_key(h) not in recent_hk] or rendered_hooks
     hook = random.choice(fresh_hooks)
-    middles = random.sample(data["middles"], k=min(3, len(data["middles"])))
+    def _fmt(s: str) -> str:
+        return s.format(topic=topic, topic_cap=_cap(topic)) if "{topic" in s else s
+
+    shuffled = random.sample([_fmt(m) for m in data["middles"]], k=len(data["middles"]))
     recent_cl = {_first_key(c) for c in (recent_closings or [])}
     fresh_closings = [c for c in data["closings"] if _first_key(c) not in recent_cl] or data["closings"]
     closing = random.choice(fresh_closings)
 
     if mode == "shorts":
-        scenes = [hook, middles[0], middles[1] if len(middles) > 1 else middles[0], closing]
+        # Target ±40-55 detik (≥30 detik wajib): isi adegan sampai ~105-140 kata
+        # (narasi Indonesia ±2,4 kata/detik menurut panduan timing).
+        scenes = [hook]
+        words = len(hook.split())
+        for m in shuffled:
+            mw = len(m.split())
+            if words >= 105:
+                break
+            if words + mw > 142 and words >= 85:
+                continue
+            scenes.append(m)
+            words += mw
+        elab = random.sample(_ELABORATIONS, k=len(_ELABORATIONS))
+        ei = 0
+        while words < 90 and ei < len(elab):
+            scenes.append(elab[ei])
+            words += len(elab[ei].split())
+            ei += 1
+        scenes.append(closing)
     else:
         scenes = [
             hook,
             f"Hari ini kita bahas tentang {topic}. Duduk yang nyaman, karena ceritanya menarik banget.",
-            *middles,
+            *shuffled[:10],
+        ]
+        words = sum(len(s.split()) for s in scenes)
+        elab = random.sample(_ELABORATIONS, k=len(_ELABORATIONS))
+        ei = 0
+        while words < 210 and ei < len(elab):
+            scenes.append(elab[ei])
+            words += len(elab[ei].split())
+            ei += 1
+        scenes += [
             "Intinya sederhana tapi dalam: konsistensi dan niat baik selalu mengalahkan bakat yang malas.",
             closing,
         ]
@@ -178,6 +224,7 @@ def template_script(niche: str, mode: str, topic: str | None = None,
         "",
         "Video ini dibuat dengan narasi orisinal untuk tujuan edukasi dan inspirasi.",
         "Tonton sampai habis dan tulis pendapatmu di komentar.",
+        _DISCLAIMERS.get(niche, ""),
         "",
         " ".join(data["hashtags"]),
     ]
@@ -206,7 +253,7 @@ def _ai_script(niche: str, mode: str, topic: str | None, cfg: dict) -> ScriptPac
 
     data = NICHES[niche]
     topic_hint = topic or random.choice(data["topics"])
-    dur = "45-55 detik (4-5 kalimat pendek)" if mode == "shorts" else "3-6 menit (12-20 kalimat)"
+    dur = "40-55 detik (7-9 kalimat, total 100-140 kata)" if mode == "shorts" else "3-6 menit (12-20 kalimat)"
     prompt = (
         f"Buat skrip YouTube Bahasa Indonesia yang AMAN advertiser-friendly dan orisinal "
         f"untuk niche {data['label']}, topik: {topic_hint}. Durasi target {dur}. "
@@ -260,7 +307,8 @@ def _ai_script(niche: str, mode: str, topic: str | None, cfg: dict) -> ScriptPac
         mode=mode,
         topic=topic_hint,
         title=title,
-        description=str(payload.get("description", ""))[:1000],
+        description=(str(payload.get("description", "")).rstrip()
+                     + "\n\nCatatan: " + _DISCLAIMERS.get(niche, ""))[:1000],
         tags=[str(t) for t in payload.get("tags", [])][:15],
         scenes=scenes,
         thumbnail_text=str(payload.get("thumbnail_text", ""))[:40].upper(),

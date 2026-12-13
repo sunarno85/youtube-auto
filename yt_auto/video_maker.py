@@ -128,17 +128,22 @@ def _try_stock_video(sentence: str, topic: str, niche: str = "", variant: int = 
     theme, color = _detect_theme(sentence)
     if theme is None:
         theme, color = _detect_theme(topic)
-    if theme is None or theme == "book":
+    if theme == "book":
         # Buku: foto close-up membaca lebih pasti relevan daripada klip acara (sering logo/intro)
         return None
-    if niche == "islami":
-        # Footage Commons untuk tema Islami terlalu tidak terprediksi relevansinya;
-        # pakai foto masjid/kurma/doa atau ikon gambar sendiri yang pasti sesuai materi.
+    if niche == "islami" and theme not in ("mosque", "pray", "dates"):
+        # Islami: hanya footage masjid/doa/kurma yang judulnya relevan; sisanya foto/ikon
         return None
     try:
-        from .stock import video_for_theme
+        if theme is not None:
+            from .stock import video_for_theme
 
-        path, meta = video_for_theme(theme, color, variant)
+            path, meta = video_for_theme(theme, color, variant)
+        else:
+            from .stock import fetch_video, query_from_text
+
+            gq = query_from_text(f"{topic} {sentence}")
+            path, meta = fetch_video(gq, variant=variant) if gq else (None, None)
     except Exception as exc:
         print(f"[stock-video] gagal tema {theme}: {exc}")
         return None

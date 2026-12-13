@@ -72,6 +72,15 @@ def _append_credits(pkg, folder) -> None:
                            + "\n".join(f"- {c}" for c in credits))[:5000]
 
 
+def _probe_duration(path) -> float:
+    import subprocess
+
+    r = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)],
+        capture_output=True, text=True, timeout=60, check=True)
+    return float(json.loads(r.stdout)["format"]["duration"])
+
+
 def _qa_frame(video_path: Path) -> float:
     """Gerbang kualitas: frame di detik ke-1 tidak boleh hitam/putih kosong."""
     import subprocess
@@ -120,13 +129,18 @@ def run_one(niche=None, mode=None, topic=None, voice=None, privacy=None,
     video = render_video(pkg, voice, out_dir, float(cfg.get("music_volume", 0.12)))
     log(f"      Video: {video}")
     log(f"      QA frame: luminance {_qa_frame(Path(video)):.0f} (OK)")
+    dur = _probe_duration(Path(video))
+    if dur < 30:
+        if do_upload:
+            raise RuntimeError(f"Durasi video {dur:.0f}s < 30 detik - upload dibatalkan")
+        log(f"      [DURASI] {dur:.0f}s <30s (hanya generate, tidak diupload)")
 
     log("[3/4] Membuat thumbnail...")
     thumb = make_thumbnail(pkg.thumbnail_text or pkg.topic, pkg.topic,
                              out_dir / "thumbnail.jpg", cfg.get("channel_name", ""), use_photo=True)
 
     result = {"video": str(video), "thumbnail": str(thumb), "script": pkg.to_dict(),
-              "video_id": None, "safety_violations": violations}
+              "video_id": None, "safety_violations": violations, "duration": round(dur, 1)}
     if do_upload:
         _append_credits(pkg, out_dir)
         log(f"[4/4] Mengunggah ke YouTube (privasi={privacy})...")
@@ -147,6 +161,9 @@ def upload_existing(folder: str | Path, privacy: str | None = None, log=print) -
     videos = sorted(folder.glob("*.mp4"))
     if not videos:
         raise RuntimeError(f"Tidak ada .mp4 di {folder}")
+    dur = _probe_duration(videos[0])
+    if dur < 30:
+        raise RuntimeError(f"Durasi video {dur:.0f}s < 30 detik - upload ditolak")
     thumb = folder / "thumbnail.jpg"
     vid = upload_video(videos[0], pkg, privacy or load_config()["privacy"],
                        thumb if thumb.exists() else None, log=log)
@@ -185,6 +202,17 @@ def run_loop(times: list[str], niche=None, mode=None, voice=None, privacy="priva
         slot_key = due["datetime"] if due else f"{now.date()}_{hhmm}"
         if (due or hhmm in times) and slot_key not in done_today:
             done_today.add(slot_key)
+            # Klaim slot secara atomik: cegah dobel bila beberapa proses scheduler menyala
+            claim_dir = OUTPUT / "slot-claims"
+            claim_dir.mkdir(parents=True, exist_ok=True)
+            claim = claim_dir / (slot_key.replace(":", "").replace(" ", "_") + ".claim")
+            try:
+                with open(claim, "x", encoding="utf-8") as f:
+                    f.write(datetime.now().isoformat(timespec="seconds"))
+            except FileExistsError:
+                log(f"[scheduler] Slot {slot_key} sudah diklaim proses lain, lewati.")
+                time.sleep(15)
+                continue
             try:
                 res = run_one(niche=(due or {}).get("niche") or niche,
                               mode=(due or {}).get("mode") or mode,

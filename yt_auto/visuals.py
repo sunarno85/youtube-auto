@@ -78,8 +78,9 @@ _THEME_WORDS = [
     ("ponsel", "phone"), ("telepon", "phone"), ("handphone", "phone"),
     ("komputer", "phone"), ("gawai", "phone"),
     ("makanan", "apple"), ("buah", "apple"), ("apel", "apple"), ("makan", "apple"),
-    ("jam", "clock"), ("waktu", "clock"), ("menit", "clock"), ("detik", "clock"), ("menunda", "clock"),
+    ("jam", "clock"), ("waktu", "clock"), ("menunda", "clock"),
     ("bintang", "star"), ("langit", "star"),
+    ("jerapah", "giraffe"), ("sel", "cells"), ("tulang", "bones"), ("bunga", "flowers"),
 ]
 
 _COLORS_ID = {
@@ -94,6 +95,7 @@ _THEME_PALETTES = {
     "book": 1, "money": 3, "tree": 3, "drop": 1, "star": 5, "phone": 4,
     "music": 4, "apple": 7, "clock": 5, "run": 2, "wind": 1, "tongue": 4,
     "mosque": 3, "pray": 3, "dates": 2,
+    "giraffe": 2, "cells": 1, "bones": 6, "flowers": 4,
 }
 _COLOR_PALETTES = {
     "biru": 1, "merah": 7, "kuning": 5, "hijau": 3, "ungu": 0,
@@ -140,7 +142,44 @@ def _photo_base(path, width: int, height: int):
     """Foto stok -> cover-crop sesuai kanvas, poles warna, gelapkan untuk subtitle."""
     from PIL import ImageEnhance
 
-    im = Image.open(path).convert("RGB")
+    src = Image.open(path)
+    if src.mode in ("RGBA", "LA") or (src.mode == "P" and "transparency" in src.info):
+        # PNG transparan/clipart: tempel obyek di atas gradien kanvas (bukan checkerboard)
+        src = src.convert("RGBA")
+        grad = Image.new("RGB", (1, height))
+        gp = grad.load()
+        top_c, bot_c = (30, 27, 70), (90, 50, 140)
+        for y in range(height):
+            t = y / max(height - 1, 1)
+            gp[0, y] = tuple(int(top_c[i] + (bot_c[i] - top_c[i]) * t) for i in range(3))
+        canvas = grad.resize((width, height)).convert("RGBA")
+        bbox = src.getbbox()
+        if bbox:
+            src = src.crop(bbox)
+        scale = min((width * 0.92) / max(src.width, 1), (height * 0.62) / max(src.height, 1))
+        nw, nh = max(int(src.width * scale), 1), max(int(src.height * scale), 1)
+        src = src.resize((nw, nh), Image.LANCZOS)
+        canvas.alpha_composite(src, ((width - nw) // 2, (height - nh) // 2))
+        im = canvas.convert("RGB")
+        target = width / height
+        iw, ih = im.size
+        # lewati cover-crop: langsung poles + gelapkan di bawah
+        im = im.resize((width, height), Image.LANCZOS)
+        from PIL import ImageEnhance as _IE
+        im = _IE.Color(im).enhance(1.15)
+        im = _IE.Contrast(im).enhance(1.08)
+        im = _IE.Sharpness(im).enhance(1.25)
+        im = _IE.Brightness(im).enhance(0.85)
+        grad2 = Image.new("L", (1, height))
+        g2 = grad2.load()
+        for y in range(height):
+            t = y / max(height - 1, 1)
+            g2[0, y] = min(int(165 * max(0.0, (t - 0.45) / 0.55) ** 1.5)
+                           + int(55 * max(0.0, (0.25 - t) / 0.25)), 210)
+        black = Image.new("RGBA", (width, height), (0, 0, 0, 255))
+        black.putalpha(grad2.resize((width, height)))
+        return Image.alpha_composite(im.convert("RGBA"), black).convert("RGB")
+    im = src.convert("RGB")
     target = width / height
     iw, ih = im.size
     if iw / ih > target:
@@ -418,6 +457,50 @@ def _ill_dates(d, s):
         d.ellipse([(cx-0.07)*s, (cy-0.11)*s, (cx+0.07)*s, (cy+0.11)*s], fill=brown, outline=dark, width=w)
 
 
+def _ill_giraffe(d, s):
+    body, dark = (232, 176, 90, 255), (160, 100, 40, 255)
+    w = max(3, s // 26)
+    d.polygon([(s*0.40, s*0.92), (s*0.56, s*0.92), (s*0.68, s*0.30), (s*0.52, s*0.26)], fill=body, outline=dark, width=w)
+    d.ellipse([s*0.46, s*0.06, s*0.78, s*0.36], fill=body, outline=dark, width=w)
+    d.ellipse([s*0.68, s*0.18, s*0.86, s*0.34], fill=body, outline=dark, width=w)
+    for bx in (0.54, 0.66):
+        d.line([(s*bx, s*0.10), (s*bx, s*0.015)], fill=dark, width=max(3, s//22))
+        d.ellipse([(bx-0.03)*s, s*0.005, (bx+0.03)*s, s*0.065], fill=dark)
+    for bx, by, br in [(0.52, 0.45, 0.055), (0.58, 0.62, 0.065), (0.47, 0.72, 0.05), (0.60, 0.82, 0.055)]:
+        d.ellipse([(bx-br)*s, (by-br)*s, (bx+br)*s, (by+br)*s], fill=(176, 110, 46, 255))
+    d.ellipse([s*0.60, s*0.19, s*0.645, s*0.235], fill=(30, 20, 12, 255))
+
+
+def _ill_cells(d, s):
+    for cx, cy, r in [(0.38, 0.42, 0.20), (0.62, 0.36, 0.16), (0.55, 0.62, 0.22), (0.30, 0.66, 0.14)]:
+        d.ellipse([(cx-r)*s, (cy-r)*s, (cx+r)*s, (cy+r)*s], fill=(125, 211, 252, 215),
+                  outline=(37, 99, 235, 255), width=max(3, s//26))
+        d.ellipse([(cx-r*0.35)*s, (cy-r*0.35)*s, (cx+r*0.35)*s, (cy+r*0.35)*s], fill=(239, 68, 68, 255))
+    for bx, by in [(0.22, 0.30), (0.78, 0.58), (0.70, 0.22)]:
+        d.ellipse([(bx-0.045)*s, (by-0.045)*s, (bx+0.045)*s, (by+0.045)*s], fill=(52, 211, 153, 255))
+
+
+def _ill_bones(d, s):
+    bone, ol = (248, 250, 252, 255), (148, 163, 184, 255)
+    w = max(3, s // 24)
+    d.rectangle([s*0.16, s*0.42, s*0.84, s*0.58], fill=bone, outline=ol, width=w)
+    for cx, cy in [(0.16, 0.36), (0.16, 0.64), (0.84, 0.36), (0.84, 0.64)]:
+        d.ellipse([(cx-0.11)*s, (cy-0.11)*s, (cx+0.11)*s, (cy+0.11)*s], fill=bone, outline=ol, width=w)
+
+
+def _ill_flowers(d, s):
+    green = (22, 101, 52, 255)
+    d.line([(s*0.5, s*0.95), (s*0.5, s*0.45)], fill=green, width=max(4, s//18))
+    d.line([(s*0.5, s*0.62), (s*0.34, s*0.50)], fill=green, width=max(3, s//22))
+    d.line([(s*0.5, s*0.58), (s*0.66, s*0.44)], fill=green, width=max(3, s//22))
+    for cx, cy, col in [(0.5, 0.36, (236, 72, 153, 255)), (0.33, 0.45, (249, 115, 22, 255)), (0.67, 0.39, (250, 204, 21, 255))]:
+        for k in range(5):
+            ang = k * 1.2566
+            d.ellipse([(cx+math.cos(ang)*0.11-0.07)*s, (cy+math.sin(ang)*0.11-0.07)*s,
+                       (cx+math.cos(ang)*0.11+0.07)*s, (cy+math.sin(ang)*0.11+0.07)*s], fill=col)
+        d.ellipse([(cx-0.055)*s, (cy-0.055)*s, (cx+0.055)*s, (cy+0.055)*s], fill=(255, 255, 255, 255))
+
+
 def _ill_palette(d, s):
     cols = [(239, 68, 68, 255), (249, 115, 22, 255), (234, 179, 8, 255),
             (34, 197, 94, 255), (59, 130, 246, 255), (147, 51, 234, 255)]
@@ -443,6 +526,7 @@ _PAINTERS = {
     "phone": _ill_phone, "music": _ill_music, "apple": _ill_apple, "clock": _ill_clock,
     "run": _ill_run, "wind": _ill_wind, "tongue": _ill_tongue, "palette": _ill_palette,
     "mosque": _ill_mosque, "pray": _ill_pray, "dates": _ill_dates,
+    "giraffe": _ill_giraffe, "cells": _ill_cells, "bones": _ill_bones, "flowers": _ill_flowers,
 }
 
 
@@ -501,12 +585,16 @@ def make_background(width: int, height: int, seed: str, keyword: str, out_path: 
 
     # Aset utama: foto stok bebas lisensi sesuai tema materi (fallback ikon gambar sendiri)
     photo_mode = False
-    if theme is not None and layout != "plain" and not prefer_icon:
+    if layout != "plain" and not prefer_icon:
         try:
-            from .stock import photo_for_theme
+            from .stock import fetch_photo, photo_for_theme, query_from_text
 
             variant = int(hashlib.md5(seed.encode("utf-8")).hexdigest(), 16) % 4
-            photo_path, meta = photo_for_theme(theme, color_name, variant)
+            if theme is not None:
+                photo_path, meta = photo_for_theme(theme, color_name, variant)
+            else:
+                gq = query_from_text(f"{seed} {scene_text}")
+                photo_path, meta = fetch_photo(gq, variant) if gq else (None, None)
         except Exception as exc:
             print(f"[stock] gagal mengambil foto tema {theme}: {exc}")
             photo_path, meta = None, None

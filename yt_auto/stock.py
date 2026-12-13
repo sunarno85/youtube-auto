@@ -39,6 +39,10 @@ THEME_QUERIES = {
     "mosque": ["mosque architecture", "islamic mosque sunset"],
     "pray": ["person praying hands", "muslim praying mosque"],
     "dates": ["dates fruit food", "ramadan dates food"],
+    "giraffe": ["giraffe neck savanna", "giraffe portrait wildlife"],
+    "cells": ["cells microscope biology", "human cells science"],
+    "bones": ["skeleton bones anatomy", "human skeleton"],
+    "flowers": ["colorful flowers garden", "wildflowers meadow"],
 }
 
 
@@ -76,7 +80,12 @@ def _title_relevant(title: str, query: str) -> bool:
     if len(title_low.strip()) < 3:
         return True  # tanpa judul tidak bisa dinilai; terima apa adanya
     tokens = [w for w in _re.split(r"[^a-z0-9]+", query.lower()) if len(w) > 2]
-    return any(tok in title_low for tok in tokens)
+    if not tokens:
+        return True
+    matched = [tok for tok in tokens if tok in title_low]
+    # Kata pertama kueri = subjek utama, wajib cocok; atau minimal 2 kata kueri cocok.
+    # (cegah "hourglass sand time" lolos hanya dari kata "sand" pada klip pantai)
+    return tokens[0] in matched or len(matched) >= 2
 
 
 def _valid_image(data: bytes) -> bool:
@@ -100,7 +109,8 @@ def fetch_photo(query: str, variant: int = 0) -> tuple[Path, dict] | tuple[None,
     if img_path.exists() and meta_path.exists():
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            if _title_relevant(meta.get("title", ""), query):
+            _t = (meta.get("title") or "").lower()
+            if _title_relevant(meta.get("title", ""), query) and "clipart" not in _t and "transparent" not in _t:
                 return img_path, meta
             img_path.unlink(missing_ok=True)  # cache lama tidak relevan -> buang
             meta_path.unlink(missing_ok=True)
@@ -132,6 +142,8 @@ def fetch_photo(query: str, variant: int = 0) -> tuple[Path, dict] | tuple[None,
                 continue
             if not _title_relevant(item.get("title") or "", query):
                 continue
+            if any(w in (item.get("title") or "").lower() for w in ("clipart", "transparent")):
+                continue  # grafis transparan ber-checkerboard, bukan foto realistis
             for attempt in range(4):
                 try:
                     data = _download(url)
@@ -184,6 +196,10 @@ THEME_VIDEO_QUERIES = {
     "mosque": ["mosque prayer", "islamic mosque architecture"],
     "pray": ["person praying", "hands praying"],
     "dates": ["dates fruit", "ramadan food"],
+    "giraffe": ["giraffe savanna wildlife", "giraffe eating leaves"],
+    "cells": ["cells microscope", "bacteria cells animation"],
+    "bones": ["skeleton anatomy", "human bones xray"],
+    "flowers": ["flowers blooming garden", "wildflowers meadow wind"],
 }
 
 
@@ -372,6 +388,33 @@ def video_for_theme(theme: str | None, color_name: str | None, variant: int = 0)
 _COLOR_EN = {"biru": "blue", "merah": "red", "kuning": "yellow", "hijau": "green",
              "ungu": "purple", "oranye": "orange", "hitam": "black", "putih": "white",
              "pink": "pink"}
+
+
+_TOPIC_EN = {
+    "jerapah": "giraffe", "sel": "cells", "tulang": "bones skeleton", "otot": "muscle",
+    "kulit": "skin", "darah": "blood", "gunung": "mountain", "pelangi": "rainbow",
+    "bunga": "flowers", "pohon": "tree forest", "hujan": "rain", "laut": "ocean sea",
+    "matahari": "sunrise sun", "bulan": "moon", "bintang": "stars night sky",
+    "pesawat": "airplane sky", "kereta": "train railway", "mobil": "car driving",
+    "rumah": "house home", "sekolah": "school students", "pasar": "market street",
+    "masak": "cooking kitchen", "minum": "drinking water", "jalan": "street road",
+    "kota": "city skyline", "desa": "village countryside", "pantai": "beach ocean",
+    "suara": "voice sound", "pemuda": "young man", "perempuan": "woman", "lansia": "elderly senior",
+}
+
+
+def query_from_text(text: str) -> str:
+    """Bangun kueri pencarian realistis dari kata benda bermakna dalam teks (ID->EN)."""
+    import re as _re
+
+    out: list[str] = []
+    for w in _re.findall(r"[a-z]+", (text or "").lower()):
+        en = _TOPIC_EN.get(w)
+        if en and en not in out:
+            out.append(en)
+        if len(out) >= 3:
+            break
+    return " ".join(out)
 
 
 def photo_for_theme(theme: str | None, color_name: str | None, variant: int = 0) -> tuple[Path, dict] | tuple[None, None]:
