@@ -8,6 +8,7 @@ import json
 import re
 import shutil
 import subprocess
+import time
 import uuid
 from pathlib import Path
 
@@ -128,22 +129,22 @@ def _try_stock_video(sentence: str, topic: str, niche: str = "", variant: int = 
     theme, color = _detect_theme(sentence)
     if theme is None:
         theme, color = _detect_theme(topic)
-    if theme == "book":
-        # Buku: foto close-up membaca lebih pasti relevan daripada klip acara (sering logo/intro)
-        return None
     if niche == "islami" and theme not in ("mosque", "pray", "dates"):
         # Islami: hanya footage masjid/doa/kurma yang judulnya relevan; sisanya foto/ikon
         return None
     try:
+        path, meta = None, None
         if theme is not None:
             from .stock import video_for_theme
 
             path, meta = video_for_theme(theme, color, variant)
-        else:
+        if not path:
+            # Fallback footage generik dari kata benda topik/kalimat (tetap wajib relevan judulnya)
             from .stock import fetch_video, query_from_text
 
             gq = query_from_text(f"{topic} {sentence}")
-            path, meta = fetch_video(gq, variant=variant) if gq else (None, None)
+            if gq:
+                path, meta = fetch_video(gq, variant=variant)
     except Exception as exc:
         print(f"[stock-video] gagal tema {theme}: {exc}")
         return None
@@ -175,6 +176,7 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
     work.mkdir(parents=True, exist_ok=True)
 
     clips, timings, cursor = [], [], 0.0
+    moving_scenes = 0  # adegan dengan footage video asli (bukan foto statis)
 
     for i, sentence in enumerate(pkg.scenes):
         audio = synthesize(sentence, voice, work / f"scene_{i:03d}.mp3")
@@ -188,7 +190,15 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
         label = f"{tag_map.get(pkg.niche, 'VIDEO')} {i + 1}"
         clip = work / f"clip_{i:03d}.mp4"
 
-        stock_vid = _try_stock_video(sentence, pkg.topic, pkg.niche, (int(salt, 16) + i) % 4)
+        # Footage bergerak diutamakan: coba beberapa varian kandidat sebelum jatuh ke foto statis
+        base_var = (int(salt, 16) + i) % 4
+        stock_vid = None
+        scene_start = time.monotonic()
+        for off in (0, 1, 2):
+            stock_vid = _try_stock_video(sentence, pkg.topic, pkg.niche, base_var + off)
+            if stock_vid or time.monotonic() - scene_start > 180:
+                break
+            print(f"[stock-video] adegan {i + 1}: percobaan {off + 1} tanpa klip, coba varian kandidat lain")
         if stock_vid:
             # Footage video asli/animasi bergerak sesuai materi kalimat ini
             vpath, meta, (vdur, vw, vh) = stock_vid
@@ -196,6 +206,7 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
                       f"({meta.get('license', '')}) — {meta.get('source_url', '')}").strip()
             if credit and credit not in USED_CREDITS:
                 USED_CREDITS.append(credit)
+            moving_scenes += 1
             start = 0.0
             if vdur > dur + 4:
                 span = vdur - dur - 1
@@ -216,6 +227,7 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
                 f"adegan {i+1}/{len(pkg.scenes)} (video stok)",
             )
         else:
+            print(f"[stock-video] PERINGATAN adegan {i + 1} jatuh ke foto statis (semua klip video gagal)")
             bg = make_background(width, height, f"{pkg.topic}-{i}-{salt}", kw, work / f"bg_{i:03d}.jpg",
                                  label=label, scene_text=sentence,
                                  prefer_icon=(pkg.niche == "islami"))
@@ -243,6 +255,7 @@ def render_video(pkg: ScriptPackage, voice: str, out_dir: Path, music_volume: fl
             )
         clips.append(clip)
 
+    print(f"[render] adegan bergerak (footage video asli): {moving_scenes}/{len(pkg.scenes)}")
     concat_list = work / "concat.txt"
     concat_list.write_text("".join(f"file '{c.as_posix()}'\n" for c in clips), encoding="utf-8")
     joined = work / "joined.mp4"

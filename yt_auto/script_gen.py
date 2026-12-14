@@ -143,6 +143,8 @@ _ELABORATIONS = [
     "Tidak perlu terburu-buru; yang terpenting arahnya jelas dan langkahnya konsisten.",
     "Banyak orang meremehkan prosesnya di awal, padahal di situlah perubahan terjadi.",
     "Kalau hari ini belum terasa hasilnya, bukan berarti usahamu sia-sia.",
+    "Tapi tunggu — bagian terakhirnya justru yang paling menarik.",
+    "Nah, ini yang bikin banyak orang terkejut di bagian akhir.",
 ]
 
 _DISCLAIMERS = {
@@ -176,21 +178,21 @@ def template_script(niche: str, mode: str, topic: str | None = None,
     closing = random.choice(fresh_closings)
 
     if mode == "shorts":
-        # Target ±40-55 detik (≥30 detik wajib): isi adegan sampai ~105-140 kata
-        # (narasi Indonesia ±2,4 kata/detik menurut panduan timing).
+        # Target ±40-48 detik (≥30 detik wajib; zona retensi terbaik Shorts 30-45s):
+        # isi adegan sampai ~90-115 kata (TTS terukur ±2,2 kata/detik).
         scenes = [hook]
         words = len(hook.split())
         for m in shuffled:
             mw = len(m.split())
-            if words >= 105:
+            if words >= 92:
                 break
-            if words + mw > 142 and words >= 85:
+            if words + mw > 118 and words >= 72:
                 continue
             scenes.append(m)
             words += mw
         elab = random.sample(_ELABORATIONS, k=len(_ELABORATIONS))
         ei = 0
-        while words < 90 and ei < len(elab):
+        while words < 80 and ei < len(elab):
             scenes.append(elab[ei])
             words += len(elab[ei].split())
             ei += 1
@@ -253,7 +255,7 @@ def _ai_script(niche: str, mode: str, topic: str | None, cfg: dict) -> ScriptPac
 
     data = NICHES[niche]
     topic_hint = topic or random.choice(data["topics"])
-    dur = "40-55 detik (7-9 kalimat, total 100-140 kata)" if mode == "shorts" else "3-6 menit (12-20 kalimat)"
+    dur = "35-48 detik (6-8 kalimat, total 90-115 kata)" if mode == "shorts" else "3-6 menit (12-20 kalimat)"
     prompt = (
         f"Buat skrip YouTube Bahasa Indonesia yang AMAN advertiser-friendly dan orisinal "
         f"untuk niche {data['label']}, topik: {topic_hint}. Durasi target {dur}. "

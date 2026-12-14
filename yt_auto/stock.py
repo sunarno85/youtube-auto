@@ -261,31 +261,31 @@ VIDEO_API = "https://api.openverse.org/v1/videos/"
 
 # Kueri video per tema (gerak asli, bukan foto diam)
 THEME_VIDEO_QUERIES = {
-    "brain": ["brain neurons visualization", "human brain", "brain scan neurology"],
-    "bolt": ["lightning storm electricity", "light bulb glowing"],
-    "heart": ["heart beating", "red heart love"],
-    "eye": ["eye close up macro", "human eye"],
-    "moon": ["person sleeping night", "moon night sky"],
-    "sun": ["sunrise sunlight sky", "sun rays clouds"],
-    "book": ["person reading book"],
-    "money": ["money coins saving", "cash money counting"],
-    "tree": ["forest wind leaves", "green forest nature"],
-    "drop": ["rain water drops", "ocean waves water"],
-    "star": ["night sky stars timelapse", "milky way stars"],
-    "phone": ["using smartphone", "mobile phone hand"],
-    "music": ["musician guitar playing", "concert stage music"],
-    "apple": ["fresh fruit vegetables", "apple picking orchard"],
-    "clock": ["clock ticking", "hourglass sand time"],
-    "run": ["athlete running race", "runner training sport"],
-    "wind": ["wind blowing grass leaves", "breeze nature"],
-    "palette": ["colorful paint abstract", "rainbow colors flowing"],
-    "mosque": ["mosque prayer", "islamic mosque architecture", "mosque aerial view"],
-    "pray": ["person praying", "hands praying"],
-    "dates": ["dates fruit", "ramadan food"],
+    "brain": ["brain neurons visualization", "human brain", "brain scan neurology", "brain neurons firing"],
+    "bolt": ["lightning storm electricity", "light bulb glowing", "electric sparks lightning"],
+    "heart": ["heart beating", "red heart love", "human heart beating"],
+    "eye": ["eye close up macro", "human eye", "eye blinking macro"],
+    "moon": ["person sleeping night", "moon night sky", "moon stars night timelapse"],
+    "sun": ["sunrise sunlight sky", "sun rays clouds", "sunset sky clouds timelapse"],
+    "book": ["person reading book", "reading book hands closeup", "open book pages flipping"],
+    "money": ["money coins saving", "cash money counting", "coins jar saving money"],
+    "tree": ["forest wind leaves", "green forest nature", "tree leaves wind sway"],
+    "drop": ["rain water drops", "ocean waves water", "rain drops window"],
+    "star": ["night sky stars timelapse", "milky way stars", "stars timelapse sky"],
+    "phone": ["using smartphone", "mobile phone hand", "smartphone screen hand scrolling"],
+    "music": ["musician guitar playing", "concert stage music", "piano playing hands"],
+    "apple": ["fresh fruit vegetables", "apple picking orchard", "vegetables market fresh"],
+    "clock": ["clock ticking", "hourglass sand time", "wall clock seconds ticking"],
+    "run": ["athlete running race", "runner training sport", "running sunrise athlete"],
+    "wind": ["wind blowing grass leaves", "breeze nature", "grass field wind blowing"],
+    "palette": ["colorful paint abstract", "rainbow colors flowing", "paint colors mixing"],
+    "mosque": ["mosque prayer", "islamic mosque architecture", "mosque aerial view", "mosque sunset timelapse"],
+    "pray": ["person praying", "hands praying", "person praying sunset"],
+    "dates": ["dates fruit", "ramadan food", "dates palm harvest"],
     "giraffe": ["giraffe savanna wildlife", "giraffe eating leaves", "giraffe walking savanna"],
     "cells": ["cells microscope", "bacteria cells animation", "cells dividing timelapse"],
-    "bones": ["skeleton anatomy", "human bones xray"],
-    "flowers": ["flowers blooming garden", "wildflowers meadow wind"],
+    "bones": ["skeleton anatomy", "human bones xray", "skeleton museum bones"],
+    "flowers": ["flowers blooming garden", "wildflowers meadow wind", "flowers swaying wind"],
 }
 
 
@@ -311,51 +311,177 @@ def _video_duration(path: Path) -> float:
 
 
 def _search_commons_videos(query: str) -> list:
-    """Cari video di Wikimedia Commons; kembalikan item ternormalisasi + derivatives MP4/WebM."""
+    """Cari video di Wikimedia Commons; kembalikan item ternormalisasi + derivatives MP4/WebM.
+
+    Pencarian frasa penuh di Commons bersifat AND dan sering menghasilkan 0 hasil
+    (mis. "giraffe savanna wildlife"), jadi bila frasa sepi, lebar ke kata benda utama.
+    Relevansi akhir tetap disaring oleh _title_relevant terhadap kueri asli di fetch_video.
+    """
     import re
 
     import requests
 
-    r = requests.get(
-        "https://commons.wikimedia.org/w/api.php",
-        params={
-            "action": "query", "format": "json", "formatversion": "2",
-            "generator": "search", "gsrsearch": f"{query} filetype:video",
-            "gsrnamespace": 6, "gsrlimit": 20,
-            "prop": "imageinfo|videoinfo",
-            "iiprop": "url|size|mime|extmetadata|duration",
-            "viprop": "url|size|mime|duration|derivatives",
-        },
-        headers={"User-Agent": "YouTubeAuto/1.0 (stock footage fetcher)"},
-        timeout=25,
-    )
-    r.raise_for_status()
-    pages = (r.json().get("query") or {}).get("pages") or []
+    def _once(term: str) -> list:
+        r = requests.get(
+            "https://commons.wikimedia.org/w/api.php",
+            params={
+                "action": "query", "format": "json", "formatversion": "2",
+                "generator": "search", "gsrsearch": f"{term} filetype:video",
+                "gsrnamespace": 6, "gsrlimit": 20,
+                "prop": "imageinfo|videoinfo",
+                "iiprop": "url|size|mime|extmetadata|duration",
+                "viprop": "url|size|mime|duration|derivatives",
+            },
+            headers={"User-Agent": "YouTubeAuto/1.0 (stock footage fetcher)"},
+            timeout=25,
+        )
+        r.raise_for_status()
+        pages = (r.json().get("query") or {}).get("pages") or []
+        out = []
+        for p in pages:
+            ii = (p.get("imageinfo") or [{}])[0]
+            vi = (p.get("videoinfo") or [{}])[0]
+            ext = ii.get("extmetadata") or {}
+            lic = ((ext.get("License") or {}).get("value") or "").strip()
+            artist = re.sub(r"<[^>]+>", "", ((ext.get("Artist") or {}).get("value") or "")).strip()
+            files = []
+            for d in vi.get("derivatives") or []:
+                if d.get("src"):
+                    files.append({"url": d["src"], "width": d.get("width"),
+                                  "height": d.get("height"), "size": d.get("size")})
+            if not files and vi.get("url") and str(vi.get("mime", "")).startswith("video/"):
+                files.append({"url": vi["url"], "width": vi.get("width"), "height": vi.get("height"),
+                              "size": ii.get("size")})
+            if not files:
+                continue
+            out.append({
+                "id": p.get("pageid"), "title": p.get("title", ""),
+                "creator": artist or "unknown", "license": lic,
+                "license_version": "", "source_url": ii.get("descriptionurl", ""),
+                "width": vi.get("width"), "height": vi.get("height"),
+                "duration": vi.get("duration"), "files": files,
+            })
+        return out
+
+    out = _once(query)
+    if len(out) < 10:
+        first = next((w for w in re.split(r"[^a-z0-9]+", query.lower()) if len(w) > 2), "")
+        if first and first != query.strip().lower():
+            seen = {x.get("title") for x in out}
+            for item in _once(first):
+                if item.get("title") not in seen:
+                    out.append(item)
+                    seen.add(item.get("title"))
+    return out[:30]
+
+
+def _search_pexels_videos(query: str) -> list:
+    """Sumber video Pexels (lisensi Pexels: bebas pakai). Aktif bila PEXELS_API_KEY ada di .env."""
+    key = os.environ.get("PEXELS_API_KEY", "").strip()
+    if not key:
+        return []
+    import requests
+
+    try:
+        r = requests.get("https://api.pexels.com/videos/v1/search",
+                         params={"query": query, "per_page": 12},
+                         headers={"Authorization": key}, timeout=25)
+        r.raise_for_status()
+        vids = r.json().get("videos") or []
+    except Exception as exc:
+        print(f"[stock-pexels] pencarian gagal ({exc.__class__.__name__})")
+        return []
     out = []
-    for p in pages:
-        ii = (p.get("imageinfo") or [{}])[0]
-        vi = (p.get("videoinfo") or [{}])[0]
-        ext = ii.get("extmetadata") or {}
-        lic = ((ext.get("License") or {}).get("value") or "").strip()
-        artist = re.sub(r"<[^>]+>", "", ((ext.get("Artist") or {}).get("value") or "")).strip()
-        files = []
-        for d in vi.get("derivatives") or []:
-            if d.get("src"):
-                files.append({"url": d["src"], "width": d.get("width"),
-                              "height": d.get("height"), "size": d.get("size")})
-        if not files and vi.get("url") and str(vi.get("mime", "")).startswith("video/"):
-            files.append({"url": vi["url"], "width": vi.get("width"), "height": vi.get("height"),
-                          "size": ii.get("size")})
+    for v in vids:
+        files = [{"url": f.get("link"), "width": f.get("width"), "height": f.get("height"), "size": 0}
+                 for f in (v.get("video_files") or [])
+                 if f.get("link") and "mp4" in str(f.get("file_type", "")).lower()]
         if not files:
             continue
         out.append({
-            "id": p.get("pageid"), "title": p.get("title", ""),
-            "creator": artist or "unknown", "license": lic,
-            "license_version": "", "source_url": ii.get("descriptionurl", ""),
-            "width": vi.get("width"), "height": vi.get("height"),
-            "duration": vi.get("duration"), "files": files,
+            "id": v.get("id"), "title": f"Pexels video untuk '{query}' #{v.get('id')}",
+            "creator": (v.get("user") or {}).get("name") or "Pexels", "license": "pexels",
+            "foreign_landing_url": v.get("url") or "", "source_url": v.get("url") or "",
+            "files": files, "duration": v.get("duration"),
         })
     return out
+
+
+def _search_extra_videos(query: str) -> list:
+    """Sumber video cadangan setelah Commons: Pexels (bila ada kunci), lalu Internet Archive."""
+    r = _search_pexels_videos(query)
+    return r if r else _search_archive_videos(query)
+
+
+def _search_archive_videos(query: str) -> list:
+    """Sumber video kedua: Internet Archive (host berbeda dari Wikimedia yang sering 429).
+
+    Hanya item dengan lisensi eksplisit CC-BY (non-SA/ND) atau domain publik yang
+    dikembalikan, dan hanya yang judulnya relevan dengan kueri asli.
+    """
+    import requests
+
+    out = []
+    try:
+        r = requests.get("https://archive.org/advancedsearch.php",
+                         params={"q": f"({query}) AND mediatype:movies",
+                                 "fl[]": ["identifier", "title"], "rows": 12, "output": "json"},
+                         timeout=25)
+        r.raise_for_status()
+        docs = r.json()["response"]["docs"]
+    except Exception as exc:
+        print(f"[stock-ia] pencarian gagal ({exc.__class__.__name__})")
+        return out
+    for d in docs[:10]:
+        ident = d.get("identifier") or ""
+        title = d.get("title") or ""
+        if not ident or not _title_relevant(title, query):
+            continue
+        try:
+            mr = requests.get(f"https://archive.org/metadata/{ident}", timeout=25)
+            mr.raise_for_status()
+            payload = mr.json()
+            md = payload.get("metadata") or {}
+            files = payload.get("files") or []
+        except Exception:
+            continue
+        lic_raw = (md.get("license") or "").lower()
+        if "creativecommons.org/licenses/by/" in lic_raw and "/sa/" not in lic_raw and "/nd/" not in lic_raw:
+            lic = "cc-by-" + lic_raw.rstrip("/").rsplit("/", 1)[-1]
+        elif "creativecommons.org/publicdomain" in lic_raw or lic_raw.strip() == "publicdomain":
+            lic = "pd"
+        else:
+            continue  # tanpa lisensi eksplisit yang aman -> lewati
+        vfiles = []
+        for f in files:
+            nm = f.get("name") or ""
+            if nm.lower().endswith((".mp4", ".webm")):
+                try:
+                    size = int(f.get("size") or 0)
+                except (TypeError, ValueError):
+                    size = 0
+                if size > 30 * 1024 * 1024:
+                    continue
+                vfiles.append({"url": f"https://archive.org/download/{ident}/{nm}",
+                               "width": f.get("width"), "height": f.get("height"),
+                               "size": size, "_pref": 0 if "_512kb" in nm.lower() else 1})
+        if not vfiles:
+            continue
+        vfiles.sort(key=lambda x: (x.get("_pref", 1), x.get("size") or 10 ** 12))
+        creator = md.get("creator") or "unknown"
+        if isinstance(creator, list):
+            creator = "; ".join(str(c) for c in creator)
+        out.append({
+            "id": ident, "title": md.get("title") or title,
+            "creator": str(creator), "license": lic,
+            "foreign_landing_url": f"https://archive.org/details/{ident}",
+            "source_url": f"https://archive.org/details/{ident}",
+            "files": [{k: v for k, v in x.items() if not k.startswith("_")} for x in vfiles],
+        })
+    return out
+
+
+_last_video_dl = [0.0]  # throttle unduhan video (hindari 429 Wikimedia)
 
 
 def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024, variant: int = 0) -> tuple[Path, dict] | tuple[None, None]:
@@ -376,7 +502,7 @@ def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024, variant: int = 0)
         except Exception:
             pass
 
-    deadline = time.time() + 75  # anggaran total per kueri (jaringan tidak stabil)
+    deadline = time.time() + 150  # anggaran total per kueri (429 Wikimedia: beri ruang backoff)
     results = []
     for attempt in range(2):
         try:
@@ -407,7 +533,7 @@ def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024, variant: int = 0)
             files.sort(key=lambda f: (0 if str(f.get("url", "")).lower().endswith(".mp4") else 1,
                                       0 if int(f.get("height") or 0) >= 360 else 1,
                                       f.get("size") or 10 ** 12))
-            for f in files[:3]:
+            for f in files[:5]:
                 if time.time() > deadline:
                     break
                 size = int(f.get("size") or 0)
@@ -416,7 +542,14 @@ def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024, variant: int = 0)
                 # unduh streaming dengan batas ukuran (retry jaringan tidak stabil)
                 downloaded = False
                 tmp = vid_path.with_name(vid_path.stem + f".{os.getpid()}.part")
-                for attempt in range(2):
+                for attempt in range(5):
+                    if time.time() > deadline:
+                        break
+                    # Jeda antar-unduhan: Wikimedia memberi 429 bila unduhan video terlalu beruntun
+                    gap = 12 - (time.time() - _last_video_dl[0])
+                    if gap > 0:
+                        time.sleep(gap)
+                    _last_video_dl[0] = time.time()
                     try:
                         with requests.get(f["url"], timeout=25, stream=True,
                                           headers={"User-Agent": "YouTubeAuto/1.0"}) as resp:
@@ -431,9 +564,17 @@ def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024, variant: int = 0)
                         downloaded = True
                         break
                     except Exception as exc:
-                        print(f"[stock-video] unduh gagal #{attempt + 1} ({exc.__class__.__name__})")
                         status = getattr(getattr(exc, "response", None), "status_code", None)
-                        time.sleep(8 if status == 429 else 2 * (attempt + 1))
+                        print(f"[stock-video] unduh gagal #{attempt + 1} ({exc.__class__.__name__} {status})")
+                        if status in (429, 503):
+                            retry_after = getattr(getattr(exc, "response", None), "headers", {}).get("Retry-After")
+                            try:
+                                wait = min(int(retry_after), 90) if retry_after else min(15 * (attempt + 1), 60)
+                            except (TypeError, ValueError):
+                                wait = min(15 * (attempt + 1), 60)
+                        else:
+                            wait = 2 * (attempt + 1)
+                        time.sleep(wait)
                 if not downloaded:
                     continue
                 if _video_duration(tmp) < 3:
@@ -455,6 +596,94 @@ def fetch_video(query: str, max_bytes: int = 30 * 1024 * 1024, variant: int = 0)
                 _mark_used(meta)
                 print(f"[stock-video] {query!r} -> {meta['title'][:50]!r} ({meta['license']}) {meta['duration']}s")
                 return vid_path, meta
+    # Sumber cadangan: Pexels (bila ada kunci) / Internet Archive (host berbeda, anti-429)
+    deadline = time.time() + 150
+    try:
+        ia_results = _search_extra_videos(query)
+    except Exception:
+        ia_results = []
+    if ia_results and variant:
+        rot = variant % len(ia_results)
+        ia_results = ia_results[rot:] + ia_results[:rot]
+    for item in ia_results[:6]:
+        if time.time() > deadline:
+            break
+        lic_n = (item.get("license") or "").lower().replace(" ", "").replace("-", "")
+        if "bysa" in lic_n:
+            continue
+        if not (lic_n.startswith("cc0") or "ccby" in lic_n or lic_n.startswith("pexels")
+                or "publicdomain" in lic_n or lic_n == "pd"):
+            continue
+        if not _title_relevant(item.get("title") or "", query):
+            continue
+        if _is_used({"title": item.get("title") or "",
+                     "source_url": item.get("source_url") or ""}):
+            continue
+        files = [f for f in (item.get("files") or []) if f.get("url")]
+        files.sort(key=lambda f: (0 if str(f.get("url", "")).lower().endswith(".mp4") else 1,
+                                  0 if int(f.get("height") or 0) >= 360 else 1,
+                                  f.get("size") or 10 ** 12))
+        for f in files[:5]:
+            if time.time() > deadline:
+                break
+            size = int(f.get("size") or 0)
+            if size and size > max_bytes:
+                continue
+            downloaded = False
+            tmp = vid_path.with_name(vid_path.stem + f".{os.getpid()}.part")
+            for attempt in range(5):
+                if time.time() > deadline:
+                    break
+                gap = 12 - (time.time() - _last_video_dl[0])
+                if gap > 0:
+                    time.sleep(gap)
+                _last_video_dl[0] = time.time()
+                try:
+                    with requests.get(f["url"], timeout=25, stream=True,
+                                      headers={"User-Agent": "YouTubeAuto/1.0"}) as resp:
+                        resp.raise_for_status()
+                        n = 0
+                        with open(tmp, "wb") as fh:
+                            for chunk in resp.iter_content(1024 * 256):
+                                n += len(chunk)
+                                if n > max_bytes:
+                                    raise ValueError("file terlalu besar")
+                                fh.write(chunk)
+                    downloaded = True
+                    break
+                except Exception as exc:
+                    status = getattr(getattr(exc, "response", None), "status_code", None)
+                    print(f"[stock-ia] unduh gagal #{attempt + 1} ({exc.__class__.__name__} {status})")
+                    if status in (429, 503):
+                        retry_after = getattr(getattr(exc, "response", None), "headers", {}).get("Retry-After")
+                        try:
+                            wait = min(int(retry_after), 90) if retry_after else min(15 * (attempt + 1), 60)
+                        except (TypeError, ValueError):
+                            wait = min(15 * (attempt + 1), 60)
+                    else:
+                        wait = 2 * (attempt + 1)
+                    time.sleep(wait)
+            if not downloaded:
+                continue
+            if _video_duration(tmp) < 3:
+                tmp.unlink(missing_ok=True)
+                continue
+            tmp.replace(vid_path)
+            meta = {
+                "query": query,
+                "title": item.get("title") or "",
+                "creator": item.get("creator") or "unknown",
+                "license": f"{item.get('license', '')} {item.get('license_version', '')}".strip(),
+                "source_url": item.get("foreign_landing_url") or "",
+                "image_url": f["url"],
+                "duration": round(_video_duration(vid_path), 1),
+                "width": f.get("width") or item.get("width"),
+                "height": f.get("height") or item.get("height"),
+            }
+            meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+            _mark_used(meta)
+            print(f"[stock-ia] {query!r} -> {meta['title'][:50]!r} ({meta['license']}) {meta['duration']}s")
+            return vid_path, meta
     print(f"[stock-video] tidak ada klip cocok untuk {query!r}")
     return None, None
 
@@ -463,7 +692,7 @@ def video_for_theme(theme: str | None, color_name: str | None, variant: int = 0)
     """Pilih klip video berdasarkan tema terdeteksi (anggaran waktu maks ~100 dtk/tema)."""
     import time as _time
 
-    deadline = _time.time() + 100
+    deadline = _time.time() + 170
     if theme == "color" and color_name:
         return fetch_video(f"{_COLOR_EN.get(color_name, color_name)} abstract background", variant=variant)
     for q in THEME_VIDEO_QUERIES.get(theme or "", []):
@@ -490,6 +719,12 @@ _TOPIC_EN = {
     "masak": "cooking kitchen", "minum": "drinking water", "jalan": "street road",
     "kota": "city skyline", "desa": "village countryside", "pantai": "beach ocean",
     "suara": "voice sound", "pemuda": "young man", "perempuan": "woman", "lansia": "elderly senior",
+    "sidik": "fingerprint", "jari": "fingers hand", "hewan": "animal wildlife",
+    "jalanan": "busy street traffic", "pensil": "pencil writing", "karbon": "graphite pencil",
+    "kembar": "identical twins", "gim": "gaming esports", "dosen": "lecturer classroom",
+    "teknologi": "technology computer", "robot": "robot technology", "layar": "computer screen",
+    "internet": "internet online", "daun": "leaves tree", "api": "fire flames",
+    "sungai": "river stream", "emas": "gold jewelry", "telur": "eggs", "kopi": "coffee cup",
 }
 
 
